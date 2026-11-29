@@ -12,6 +12,7 @@ import com.lineless.queue_service.enums.QueueSessionStatus;
 import com.lineless.queue_service.enums.SessionOperationType;
 import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.exception.QueueNotFoundException;
+import com.lineless.queue_service.exception.QueueValidationCategory;
 import com.lineless.queue_service.exception.QueueValidationException;
 import com.lineless.queue_service.repository.OutboxEventRepository;
 import com.lineless.queue_service.repository.QueueEntryRepository;
@@ -80,7 +81,8 @@ public class QueueSessionService {
             }
             throw new QueueValidationException(
                     "A session already exists for this queue and date in status "
-                            + existingSession.getStatus()
+                            + existingSession.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -88,7 +90,10 @@ public class QueueSessionService {
             throw new QueueValidationException("Cannot open a session for a past business date");
         }
         if (!queue.isActive()) {
-            throw new QueueValidationException("Cannot open a session for an inactive queue");
+            throw new QueueValidationException(
+                    "Cannot open a session for an inactive queue",
+                    QueueValidationCategory.CONFLICT
+            );
         }
 
         return createOpenSession(queue, sessionDate, scheduledStartAt, actingOwnerUserId);
@@ -132,7 +137,8 @@ public class QueueSessionService {
         );
         if (activeEntries > 0) {
             throw new QueueValidationException(
-                    "Cannot close a session while WAITING or CALLED entries remain"
+                    "Cannot close a session while WAITING or CALLED entries remain",
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -280,7 +286,10 @@ public class QueueSessionService {
         requireId(sessionId, "session ID");
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
-                .orElseThrow(() -> new QueueValidationException("Queue session not found: " + sessionId));
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
+                ));
         validateOwnership(session.getQueue(), actingOwnerUserId);
         return session;
     }
@@ -304,7 +313,7 @@ public class QueueSessionService {
         try {
             return ZoneId.of(queue.getBusiness().getTimezone());
         } catch (ZoneRulesException | NullPointerException exception) {
-            throw new QueueValidationException("Business timezone is invalid");
+            throw new IllegalStateException("Business timezone is invalid", exception);
         }
     }
 
@@ -312,7 +321,8 @@ public class QueueSessionService {
         if (session.getStatus() != QueueSessionStatus.OPEN
                 && session.getStatus() != QueueSessionStatus.PAUSED) {
             throw new QueueValidationException(
-                    "Cannot " + action + " a session in status " + session.getStatus()
+                    "Cannot " + action + " a session in status " + session.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
     }
@@ -324,7 +334,8 @@ public class QueueSessionService {
     ) {
         if (session.getStatus() != requiredStatus) {
             throw new QueueValidationException(
-                    "Cannot " + action + " a session in status " + session.getStatus()
+                    "Cannot " + action + " a session in status " + session.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
     }

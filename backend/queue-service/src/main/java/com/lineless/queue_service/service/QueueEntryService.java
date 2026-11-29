@@ -10,6 +10,7 @@ import com.lineless.queue_service.dto.responses.SessionQueueEntryResponse;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
+import com.lineless.queue_service.exception.QueueValidationCategory;
 import com.lineless.queue_service.exception.QueueValidationException;
 import com.lineless.queue_service.repository.OutboxEventRepository;
 import com.lineless.queue_service.repository.QueueEntryRepository;
@@ -50,12 +51,14 @@ public class QueueEntryService {
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
 
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
-                    "Cannot join a session in status " + session.getStatus()
+                    "Cannot join a session in status " + session.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -68,7 +71,8 @@ public class QueueEntryService {
                 .isPresent();
         if (alreadyHasActiveEntry) {
             throw new QueueValidationException(
-                    "Customer already has an active entry in this session"
+                    "Customer already has an active entry in this session",
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -77,7 +81,10 @@ public class QueueEntryService {
                 ACTIVE_ENTRY_STATUSES
         );
         if (activeEntryCount >= session.getCapacity()) {
-            throw new QueueValidationException("Queue session has reached its capacity");
+            throw new QueueValidationException(
+                    "Queue session has reached its capacity",
+                    QueueValidationCategory.CONFLICT
+            );
         }
 
         int ticketNumber = session.getNextTicketNumber();
@@ -117,12 +124,14 @@ public class QueueEntryService {
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
 
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
-                    "Cannot call an entry in a session with status " + session.getStatus()
+                    "Cannot call an entry in a session with status " + session.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
         if (session.getScheduledStartAt() == null) {
@@ -131,7 +140,10 @@ public class QueueEntryService {
 
         Instant now = clock.instant();
         if (now.isBefore(session.getScheduledStartAt())) {
-            throw new QueueValidationException("Cannot call entries before the session starts");
+            throw new QueueValidationException(
+                    "Cannot call entries before the session starts",
+                    QueueValidationCategory.CONFLICT
+            );
         }
 
         boolean anotherEntryIsCalled = queueEntryRepository
@@ -142,7 +154,8 @@ public class QueueEntryService {
                 .isPresent();
         if (anotherEntryIsCalled) {
             throw new QueueValidationException(
-                    "A queue entry is already being called in this session"
+                    "A queue entry is already being called in this session",
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -152,7 +165,8 @@ public class QueueEntryService {
                         QueueEntryStatus.WAITING
                 )
                 .orElseThrow(() -> new QueueValidationException(
-                        "No waiting queue entries remain in this session"
+                        "No waiting queue entries remain in this session",
+                        QueueValidationCategory.CONFLICT
                 ));
 
         entry.setStatus(QueueEntryStatus.CALLED);
@@ -187,21 +201,25 @@ public class QueueEntryService {
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
-                    "Cannot complete an entry in a session with status " + session.getStatus()
+                    "Cannot complete an entry in a session with status " + session.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
         QueueEntry entry = queueEntryRepository.findByIdAndSessionId(entryId, sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue entry not found in session: " + entryId
+                        "Queue entry not found in session: " + entryId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
         if (entry.getStatus() != QueueEntryStatus.CALLED) {
             throw new QueueValidationException(
-                    "Cannot complete a queue entry in status " + entry.getStatus()
+                    "Cannot complete a queue entry in status " + entry.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -237,21 +255,25 @@ public class QueueEntryService {
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
-                    "Cannot skip an entry in a session with status " + session.getStatus()
+                    "Cannot skip an entry in a session with status " + session.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
         QueueEntry entry = queueEntryRepository.findByIdAndSessionId(entryId, sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue entry not found in session: " + entryId
+                        "Queue entry not found in session: " + entryId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
         if (entry.getStatus() != QueueEntryStatus.CALLED) {
             throw new QueueValidationException(
-                    "Cannot skip a queue entry in status " + entry.getStatus()
+                    "Cannot skip a queue entry in status " + entry.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -282,24 +304,31 @@ public class QueueEntryService {
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
-                    "Cannot leave an entry in a session with status " + session.getStatus()
+                    "Cannot leave an entry in a session with status " + session.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
         QueueEntry entry = queueEntryRepository.findByIdAndSessionId(entryId, sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue entry not found in session: " + entryId
+                        "Queue entry not found in session: " + entryId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
         if (!customerUserId.equals(entry.getCustomerUserId())) {
-            throw new QueueValidationException("Queue entry does not belong to this customer");
+            throw new QueueValidationException(
+                    "Queue entry does not belong to this customer",
+                    QueueValidationCategory.FORBIDDEN
+            );
         }
         if (entry.getStatus() != QueueEntryStatus.WAITING) {
             throw new QueueValidationException(
-                    "Cannot leave a queue entry in status " + entry.getStatus()
+                    "Cannot leave a queue entry in status " + entry.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -334,21 +363,25 @@ public class QueueEntryService {
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
-                    "Cannot recall an entry in a session with status " + session.getStatus()
+                    "Cannot recall an entry in a session with status " + session.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
         QueueEntry entry = queueEntryRepository.findByIdAndSessionId(entryId, sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue entry not found in session: " + entryId
+                        "Queue entry not found in session: " + entryId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
         if (entry.getStatus() != QueueEntryStatus.SKIPPED) {
             throw new QueueValidationException(
-                    "Cannot recall a queue entry in status " + entry.getStatus()
+                    "Cannot recall a queue entry in status " + entry.getStatus(),
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -360,7 +393,8 @@ public class QueueEntryService {
                 .isPresent();
         if (anotherEntryIsCalled) {
             throw new QueueValidationException(
-                    "A queue entry is already being called in this session"
+                    "A queue entry is already being called in this session",
+                    QueueValidationCategory.CONFLICT
             );
         }
 
@@ -390,7 +424,8 @@ public class QueueEntryService {
 
         QueueSession session = queueSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
         long activeTicketCount = queueEntryRepository.countBySessionIdAndStatusIn(
                 sessionId,
@@ -419,7 +454,8 @@ public class QueueEntryService {
 
         queueSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
 
         return queueEntryRepository
@@ -443,7 +479,8 @@ public class QueueEntryService {
 
         queueSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
                 ));
 
         return queueEntryRepository.findBySessionIdOrderByTicketNumberAsc(sessionId)
