@@ -222,6 +222,55 @@ public class QueueEntryService {
         return savedEntry;
     }
 
+    @Transactional
+    public QueueEntry skipEntry(
+            UUID sessionId,
+            UUID entryId,
+            UUID actingAdministratorUserId
+    ) {
+        requireId(sessionId, "session ID");
+        requireId(entryId, "entry ID");
+        requireId(actingAdministratorUserId, "administrator user ID");
+
+        QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue session not found: " + sessionId
+                ));
+        if (session.getStatus() != QueueSessionStatus.OPEN) {
+            throw new QueueValidationException(
+                    "Cannot skip an entry in a session with status " + session.getStatus()
+            );
+        }
+
+        QueueEntry entry = queueEntryRepository.findByIdAndSessionId(entryId, sessionId)
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue entry not found in session: " + entryId
+                ));
+        if (entry.getStatus() != QueueEntryStatus.CALLED) {
+            throw new QueueValidationException(
+                    "Cannot skip a queue entry in status " + entry.getStatus()
+            );
+        }
+
+        entry.setStatus(QueueEntryStatus.SKIPPED);
+        QueueEntry savedEntry = queueEntryRepository.save(entry);
+
+        QueueOperation operation = BeanUtils.instantiateClass(QueueOperation.class);
+        operation.setQueueEntry(savedEntry);
+        operation.setOperationType(QueueOperationType.SKIPPED);
+        operation.setPerformedByUserId(actingAdministratorUserId);
+        queueOperationRepository.save(operation);
+
+        OutboxEvent outboxEvent = BeanUtils.instantiateClass(OutboxEvent.class);
+        outboxEvent.setAggregateType("QueueEntry");
+        outboxEvent.setAggregateId(savedEntry.getId());
+        outboxEvent.setEventType("QUEUE_ENTRY_SKIPPED");
+        outboxEvent.setPayload(createEntryEventPayload(savedEntry));
+        outboxEventRepository.save(outboxEvent);
+
+        return savedEntry;
+    }
+
     private ObjectNode createJoinedEventPayload(QueueEntry entry) {
         return createEntryEventPayload(entry);
     }

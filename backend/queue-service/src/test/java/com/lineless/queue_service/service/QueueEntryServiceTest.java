@@ -730,6 +730,168 @@ class QueueEntryServiceTest {
         verifyNoCallWrites();
     }
 
+    @Test
+    void shouldSkipCalledEntryAndCreateAuditAndOutboxEvent() {
+        UUID administratorUserId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = createQueueEntry(session, 6, QueueEntryStatus.CALLED);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findByIdAndSessionId(entry.getId(), session.getId()))
+                .thenReturn(Optional.of(entry));
+
+        QueueEntry skippedEntry = queueEntryService.skipEntry(
+                session.getId(), entry.getId(), administratorUserId
+        );
+
+        assertThat(skippedEntry).isSameAs(entry);
+        assertThat(skippedEntry.getStatus()).isEqualTo(QueueEntryStatus.SKIPPED);
+        verify(queueEntryRepository).save(entry);
+
+        ArgumentCaptor<QueueOperation> operationCaptor =
+                ArgumentCaptor.forClass(QueueOperation.class);
+        verify(queueOperationRepository).save(operationCaptor.capture());
+        assertThat(operationCaptor.getValue().getQueueEntry()).isSameAs(entry);
+        assertThat(operationCaptor.getValue().getOperationType())
+                .isEqualTo(QueueOperationType.SKIPPED);
+        assertThat(operationCaptor.getValue().getPerformedByUserId())
+                .isEqualTo(administratorUserId);
+
+        ArgumentCaptor<OutboxEvent> eventCaptor =
+                ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(eventCaptor.capture());
+        OutboxEvent event = eventCaptor.getValue();
+        assertThat(event.getAggregateType()).isEqualTo("QueueEntry");
+        assertThat(event.getAggregateId()).isEqualTo(entry.getId());
+        assertThat(event.getEventType()).isEqualTo("QUEUE_ENTRY_SKIPPED");
+        assertThat(event.getPayload().get("entryId").asString())
+                .isEqualTo(entry.getId().toString());
+        assertThat(event.getPayload().get("sessionId").asString())
+                .isEqualTo(session.getId().toString());
+        assertThat(event.getPayload().get("queueId").asString())
+                .isEqualTo(session.getQueue().getId().toString());
+        assertThat(event.getPayload().get("customerUserId").asString())
+                .isEqualTo(entry.getCustomerUserId().toString());
+        assertThat(event.getPayload().get("ticketNumber").asInt()).isEqualTo(6);
+        assertThat(event.getPayload().get("ticketCode").asString()).isEqualTo("Q006");
+        assertThat(event.getPayload().get("status").asString()).isEqualTo("SKIPPED");
+
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(
+                queueSessionRepository,
+                queueEntryRepository
+        );
+        inOrder.verify(queueSessionRepository)
+                .findByIdForUpdate(session.getId());
+        inOrder.verify(queueEntryRepository)
+                .findByIdAndSessionId(entry.getId(), session.getId());
+    }
+
+    @Test
+    void shouldRejectSkippingWhenAnyIdIsMissing() {
+        UUID sessionId = UUID.randomUUID();
+        UUID entryId = UUID.randomUUID();
+        UUID administratorUserId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> queueEntryService.skipEntry(
+                null, entryId, administratorUserId
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("session ID");
+        assertThatThrownBy(() -> queueEntryService.skipEntry(
+                sessionId, null, administratorUserId
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("entry ID");
+        assertThatThrownBy(() -> queueEntryService.skipEntry(
+                sessionId, entryId, null
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("administrator user ID");
+
+        verifyNoInteractions(
+                queueSessionRepository,
+                queueEntryRepository,
+                queueOperationRepository,
+                outboxEventRepository
+        );
+    }
+
+    @Test
+    void shouldRejectSkippingWhenSessionIsMissing() {
+        UUID sessionId = UUID.randomUUID();
+        when(queueSessionRepository.findByIdForUpdate(sessionId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.skipEntry(
+                sessionId, UUID.randomUUID(), UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("Queue session not found");
+
+        verifyNoCallWrites();
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldRejectSkippingWhenSessionIsNotOpen() {
+        for (QueueSessionStatus status : List.of(
+                QueueSessionStatus.PAUSED,
+                QueueSessionStatus.CLOSED,
+                QueueSessionStatus.CANCELLED
+        )) {
+            QueueSession session = createSession(10, 1);
+            session.setStatus(status);
+            when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                    .thenReturn(Optional.of(session));
+
+            assertThatThrownBy(() -> queueEntryService.skipEntry(
+                    session.getId(), UUID.randomUUID(), UUID.randomUUID()
+            )).isInstanceOf(QueueValidationException.class)
+                    .hasMessageContaining(status.name());
+        }
+
+        verifyNoCallWrites();
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldRejectSkippingEntryNotBelongingToSession() {
+        QueueSession session = createSession(10, 1);
+        UUID entryId = UUID.randomUUID();
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findByIdAndSessionId(entryId, session.getId()))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.skipEntry(
+                session.getId(), entryId, UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("Queue entry not found in session");
+
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldRejectSkippingEntryUnlessItsStatusIsCalled() {
+        for (QueueEntryStatus status : List.of(
+                QueueEntryStatus.WAITING,
+                QueueEntryStatus.COMPLETED,
+                QueueEntryStatus.SKIPPED,
+                QueueEntryStatus.LEFT,
+                QueueEntryStatus.CANCELLED
+        )) {
+            QueueSession session = createSession(10, 1);
+            QueueEntry entry = createQueueEntry(session, 6, status);
+            when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                    .thenReturn(Optional.of(session));
+            doReturn(Optional.of(entry)).when(queueEntryRepository)
+                    .findByIdAndSessionId(entry.getId(), session.getId());
+
+            assertThatThrownBy(() -> queueEntryService.skipEntry(
+                    session.getId(), entry.getId(), UUID.randomUUID()
+            )).isInstanceOf(QueueValidationException.class)
+                    .hasMessageContaining(status.name());
+        }
+
+        verifyNoCallWrites();
+    }
+
     private void stubJoinChecks(QueueSession session, UUID customerUserId, long activeCount) {
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
