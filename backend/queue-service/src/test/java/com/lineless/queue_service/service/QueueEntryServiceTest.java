@@ -1075,6 +1075,193 @@ class QueueEntryServiceTest {
         verifyNoCallWrites();
     }
 
+    @Test
+    void shouldRecallSkippedEntryAndCreateAuditAndOutboxEvent() {
+        UUID administratorUserId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = createQueueEntry(session, 8, QueueEntryStatus.SKIPPED);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findByIdAndSessionId(entry.getId(), session.getId()))
+                .thenReturn(Optional.of(entry));
+        when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.CALLED
+        )).thenReturn(Optional.empty());
+
+        QueueEntry recalledEntry = queueEntryService.recallEntry(
+                session.getId(), entry.getId(), administratorUserId
+        );
+
+        assertThat(recalledEntry).isSameAs(entry);
+        assertThat(recalledEntry.getStatus()).isEqualTo(QueueEntryStatus.CALLED);
+        assertThat(recalledEntry.getCalledAt()).isEqualTo(CALL_TIME);
+        verify(queueEntryRepository).save(entry);
+
+        ArgumentCaptor<QueueOperation> operationCaptor =
+                ArgumentCaptor.forClass(QueueOperation.class);
+        verify(queueOperationRepository).save(operationCaptor.capture());
+        assertThat(operationCaptor.getValue().getQueueEntry()).isSameAs(entry);
+        assertThat(operationCaptor.getValue().getOperationType())
+                .isEqualTo(QueueOperationType.RECALLED);
+        assertThat(operationCaptor.getValue().getPerformedByUserId())
+                .isEqualTo(administratorUserId);
+
+        ArgumentCaptor<OutboxEvent> eventCaptor =
+                ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(eventCaptor.capture());
+        OutboxEvent event = eventCaptor.getValue();
+        assertThat(event.getAggregateType()).isEqualTo("QueueEntry");
+        assertThat(event.getAggregateId()).isEqualTo(entry.getId());
+        assertThat(event.getEventType()).isEqualTo("QUEUE_ENTRY_RECALLED");
+        assertThat(event.getPayload().get("entryId").asString())
+                .isEqualTo(entry.getId().toString());
+        assertThat(event.getPayload().get("sessionId").asString())
+                .isEqualTo(session.getId().toString());
+        assertThat(event.getPayload().get("queueId").asString())
+                .isEqualTo(session.getQueue().getId().toString());
+        assertThat(event.getPayload().get("customerUserId").asString())
+                .isEqualTo(entry.getCustomerUserId().toString());
+        assertThat(event.getPayload().get("ticketNumber").asInt()).isEqualTo(8);
+        assertThat(event.getPayload().get("ticketCode").asString()).isEqualTo("Q008");
+        assertThat(event.getPayload().get("status").asString()).isEqualTo("CALLED");
+
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(
+                queueSessionRepository,
+                queueEntryRepository
+        );
+        inOrder.verify(queueSessionRepository)
+                .findByIdForUpdate(session.getId());
+        inOrder.verify(queueEntryRepository)
+                .findByIdAndSessionId(entry.getId(), session.getId());
+    }
+
+    @Test
+    void shouldRejectRecallingWhenAnyIdIsMissing() {
+        UUID sessionId = UUID.randomUUID();
+        UUID entryId = UUID.randomUUID();
+        UUID administratorUserId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> queueEntryService.recallEntry(
+                null, entryId, administratorUserId
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("session ID");
+        assertThatThrownBy(() -> queueEntryService.recallEntry(
+                sessionId, null, administratorUserId
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("entry ID");
+        assertThatThrownBy(() -> queueEntryService.recallEntry(
+                sessionId, entryId, null
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("administrator user ID");
+
+        verifyNoInteractions(
+                queueSessionRepository,
+                queueEntryRepository,
+                queueOperationRepository,
+                outboxEventRepository
+        );
+    }
+
+    @Test
+    void shouldRejectRecallingWhenSessionIsMissing() {
+        UUID sessionId = UUID.randomUUID();
+        when(queueSessionRepository.findByIdForUpdate(sessionId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.recallEntry(
+                sessionId, UUID.randomUUID(), UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("Queue session not found");
+
+        verifyNoCallWrites();
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldRejectRecallingWhenSessionIsNotOpen() {
+        for (QueueSessionStatus status : List.of(
+                QueueSessionStatus.PAUSED,
+                QueueSessionStatus.CLOSED,
+                QueueSessionStatus.CANCELLED
+        )) {
+            QueueSession session = createSession(10, 1);
+            session.setStatus(status);
+            when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                    .thenReturn(Optional.of(session));
+
+            assertThatThrownBy(() -> queueEntryService.recallEntry(
+                    session.getId(), UUID.randomUUID(), UUID.randomUUID()
+            )).isInstanceOf(QueueValidationException.class)
+                    .hasMessageContaining(status.name());
+        }
+
+        verifyNoCallWrites();
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldRejectRecallingEntryNotFoundInSession() {
+        QueueSession session = createSession(10, 1);
+        UUID entryId = UUID.randomUUID();
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findByIdAndSessionId(entryId, session.getId()))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.recallEntry(
+                session.getId(), entryId, UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("Queue entry not found in session");
+
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldRejectRecallingEntryUnlessItsStatusIsSkipped() {
+        for (QueueEntryStatus status : List.of(
+                QueueEntryStatus.WAITING,
+                QueueEntryStatus.CALLED,
+                QueueEntryStatus.COMPLETED,
+                QueueEntryStatus.LEFT,
+                QueueEntryStatus.CANCELLED
+        )) {
+            QueueSession session = createSession(10, 1);
+            QueueEntry entry = createQueueEntry(session, 5, status);
+            when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                    .thenReturn(Optional.of(session));
+            doReturn(Optional.of(entry)).when(queueEntryRepository)
+                    .findByIdAndSessionId(entry.getId(), session.getId());
+
+            assertThatThrownBy(() -> queueEntryService.recallEntry(
+                    session.getId(), entry.getId(), UUID.randomUUID()
+            )).isInstanceOf(QueueValidationException.class)
+                    .hasMessageContaining(status.name());
+        }
+
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldRejectRecallingWhenAnotherEntryIsAlreadyCalled() {
+        QueueSession session = createSession(10, 1);
+        QueueEntry skippedEntry = createQueueEntry(session, 5, QueueEntryStatus.SKIPPED);
+        QueueEntry calledEntry = createQueueEntry(session, 4, QueueEntryStatus.CALLED);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findByIdAndSessionId(skippedEntry.getId(), session.getId()))
+                .thenReturn(Optional.of(skippedEntry));
+        when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.CALLED
+        )).thenReturn(Optional.of(calledEntry));
+
+        assertThatThrownBy(() -> queueEntryService.recallEntry(
+                session.getId(), skippedEntry.getId(), UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("already being called");
+
+        verifyNoCallWrites();
+    }
+
     private void stubJoinChecks(QueueSession session, UUID customerUserId, long activeCount) {
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
