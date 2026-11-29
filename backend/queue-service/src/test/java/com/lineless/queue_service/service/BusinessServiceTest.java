@@ -170,6 +170,47 @@ class BusinessServiceTest {
     }
 
     @Test
+    void shouldReturnPublicBusinessOrPrivateBusinessOwnedByUser() {
+        UUID ownerId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+        UUID privateBusinessId = UUID.randomUUID();
+        Business privateBusiness = createBusiness(ownerId, "Private");
+        privateBusiness.setId(privateBusinessId);
+        privateBusiness.setPublic(false);
+        Business publicBusiness = createBusiness(ownerId, "Public");
+        publicBusiness.setId(UUID.randomUUID());
+        publicBusiness.setPublic(true);
+        when(businessRepository.findById(privateBusinessId))
+                .thenReturn(Optional.of(privateBusiness));
+        when(businessRepository.findById(publicBusiness.getId()))
+                .thenReturn(Optional.of(publicBusiness));
+
+        assertThat(businessService.getBusinessVisibleToUser(privateBusinessId, ownerId))
+                .isSameAs(privateBusiness);
+        assertThat(businessService.getBusinessVisibleToUser(publicBusiness.getId(), otherUserId))
+                .isSameAs(publicBusiness);
+    }
+
+    @Test
+    void shouldHidePrivateBusinessUsingTheNotFoundException() {
+        UUID privateBusinessId = UUID.randomUUID();
+        Business privateBusiness = createBusiness(UUID.randomUUID(), "Private");
+        privateBusiness.setPublic(false);
+        when(businessRepository.findById(privateBusinessId))
+                .thenReturn(Optional.of(privateBusiness));
+        UUID missingBusinessId = UUID.randomUUID();
+        when(businessRepository.findById(missingBusinessId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> businessService.getBusinessVisibleToUser(
+                privateBusinessId, UUID.randomUUID()
+        )).isInstanceOf(BusinessNotFoundException.class);
+        assertThatThrownBy(() -> businessService.getBusinessVisibleToUser(
+                missingBusinessId, UUID.randomUUID()
+        )).isInstanceOf(BusinessNotFoundException.class);
+    }
+
+    @Test
     void shouldRejectUnknownBusinessId() {
         UUID businessId = UUID.randomUUID();
         when(businessRepository.findById(businessId))
