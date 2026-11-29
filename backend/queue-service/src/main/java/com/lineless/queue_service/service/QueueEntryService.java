@@ -5,6 +5,7 @@ import com.lineless.queue_service.entity.QueueEntry;
 import com.lineless.queue_service.entity.QueueOperation;
 import com.lineless.queue_service.entity.QueueSession;
 import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
+import com.lineless.queue_service.dto.responses.MyQueueEntryResponse;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
@@ -408,6 +409,31 @@ public class QueueEntryService {
                 session.getNextTicketNumber(),
                 String.format(Locale.ROOT, "Q%03d", session.getNextTicketNumber())
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<MyQueueEntryResponse> getMyQueueEntries(UUID sessionId, UUID customerUserId) {
+        requireId(sessionId, "session ID");
+        requireId(customerUserId, "customer user ID");
+
+        queueSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue session not found: " + sessionId
+                ));
+
+        return queueEntryRepository
+                .findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(sessionId, customerUserId)
+                .stream()
+                .map(entry -> new MyQueueEntryResponse(
+                        entry.getId(),
+                        entry.getTicketNumber(),
+                        entry.getTicketCode(),
+                        entry.getStatus(),
+                        entry.getJoinedAt(),
+                        entry.getCalledAt(),
+                        entry.getCompletedAt()
+                ))
+                .toList();
     }
 
     private ObjectNode createJoinedEventPayload(QueueEntry entry) {

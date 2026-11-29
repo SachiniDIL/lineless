@@ -13,6 +13,11 @@ public interface QueueEntryRepository extends JpaRepository<QueueEntry, UUID> {
 
     List<QueueEntry> findBySessionIdOrderByTicketNumberAsc(UUID sessionId);
 
+    List<QueueEntry> findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
+            UUID sessionId,
+            UUID customerUserId
+    );
+
     Optional<QueueEntry> findFirstBySessionIdAndCustomerUserIdAndStatusInOrderByTicketNumberAsc(
             UUID sessionId,
             UUID customerUserId,

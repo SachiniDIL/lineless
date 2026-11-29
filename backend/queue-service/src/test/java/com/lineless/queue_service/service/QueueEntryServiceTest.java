@@ -7,6 +7,7 @@ import com.lineless.queue_service.entity.QueueEntry;
 import com.lineless.queue_service.entity.QueueOperation;
 import com.lineless.queue_service.entity.QueueSession;
 import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
+import com.lineless.queue_service.dto.responses.MyQueueEntryResponse;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
@@ -1372,6 +1373,143 @@ class QueueEntryServiceTest {
                 queueOperationRepository,
                 outboxEventRepository
         );
+    }
+
+    @Test
+    void shouldReturnOnlyCustomersEntriesInTicketNumberOrder() {
+        UUID customerUserId = UUID.randomUUID();
+        QueueSession session = createSession(10, 5);
+        QueueEntry firstEntry = createQueueEntry(session, 2, QueueEntryStatus.WAITING);
+        firstEntry.setCustomerUserId(customerUserId);
+        firstEntry.setJoinedAt(CALL_TIME.minusSeconds(120));
+        QueueEntry secondEntry = createQueueEntry(session, 4, QueueEntryStatus.CALLED);
+        secondEntry.setCustomerUserId(customerUserId);
+        secondEntry.setJoinedAt(CALL_TIME.minusSeconds(60));
+        secondEntry.setCalledAt(CALL_TIME);
+        QueueEntry otherCustomerEntry = createQueueEntry(session, 3, QueueEntryStatus.WAITING);
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
+                session.getId(), customerUserId
+        )).thenReturn(List.of(firstEntry, secondEntry));
+
+        List<MyQueueEntryResponse> entries = queueEntryService.getMyQueueEntries(
+                session.getId(), customerUserId
+        );
+
+        assertThat(entries).hasSize(2);
+        assertThat(entries).extracting(MyQueueEntryResponse::ticketNumber).containsExactly(2, 4);
+        assertThat(entries).extracting(MyQueueEntryResponse::entryId)
+                .containsExactly(firstEntry.getId(), secondEntry.getId())
+                .doesNotContain(otherCustomerEntry.getId());
+        assertThat(entries.get(0).ticketCode()).isEqualTo("Q002");
+        assertThat(entries.get(0).status()).isEqualTo(QueueEntryStatus.WAITING);
+        assertThat(entries.get(0).joinedAt()).isEqualTo(firstEntry.getJoinedAt());
+        assertThat(entries.get(0).calledAt()).isNull();
+        assertThat(entries.get(0).completedAt()).isNull();
+        assertThat(entries.get(1).status()).isEqualTo(QueueEntryStatus.CALLED);
+        assertThat(entries.get(1).calledAt()).isEqualTo(CALL_TIME);
+        verify(queueEntryRepository).findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
+                session.getId(), customerUserId
+        );
+        verify(queueEntryRepository, never()).findBySessionIdOrderByTicketNumberAsc(
+                session.getId()
+        );
+        verifyNoCallWrites();
+        verify(queueSessionRepository, never()).save(any(QueueSession.class));
+
+        assertThat(MyQueueEntryResponse.class.getRecordComponents())
+                .extracting(java.lang.reflect.RecordComponent::getName)
+                .doesNotContain("customerUserId", "customerName", "businessOwnerUserId");
+    }
+
+    @Test
+    void shouldReturnEntriesWithEverySupportedStatus() {
+        UUID customerUserId = UUID.randomUUID();
+        QueueSession session = createSession(10, 7);
+        List<QueueEntryStatus> statuses = List.of(
+                QueueEntryStatus.WAITING,
+                QueueEntryStatus.CALLED,
+                QueueEntryStatus.COMPLETED,
+                QueueEntryStatus.SKIPPED,
+                QueueEntryStatus.LEFT,
+                QueueEntryStatus.CANCELLED
+        );
+        List<QueueEntry> entries = statuses.stream()
+                .map(status -> {
+                    QueueEntry entry = createQueueEntry(session, statuses.indexOf(status) + 1, status);
+                    entry.setCustomerUserId(customerUserId);
+                    return entry;
+                })
+                .toList();
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
+                session.getId(), customerUserId
+        )).thenReturn(entries);
+
+        List<MyQueueEntryResponse> results = queueEntryService.getMyQueueEntries(
+                session.getId(), customerUserId
+        );
+
+        assertThat(results).extracting(MyQueueEntryResponse::status).containsExactlyElementsOf(statuses);
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldReturnEmptyListWhenCustomerHasNoEntries() {
+        UUID customerUserId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
+                session.getId(), customerUserId
+        )).thenReturn(List.of());
+
+        assertThat(queueEntryService.getMyQueueEntries(session.getId(), customerUserId)).isEmpty();
+        verify(queueEntryRepository).findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
+                session.getId(), customerUserId
+        );
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldRejectMyQueueEntriesWhenSessionIdIsNull() {
+        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(null, UUID.randomUUID()))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("session ID");
+
+        verifyNoInteractions(
+                queueSessionRepository,
+                queueEntryRepository,
+                queueOperationRepository,
+                outboxEventRepository
+        );
+    }
+
+    @Test
+    void shouldRejectMyQueueEntriesWhenCustomerIdIsNull() {
+        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(UUID.randomUUID(), null))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("customer user ID");
+
+        verifyNoInteractions(
+                queueSessionRepository,
+                queueEntryRepository,
+                queueOperationRepository,
+                outboxEventRepository
+        );
+    }
+
+    @Test
+    void shouldRejectMyQueueEntriesWhenSessionDoesNotExist() {
+        UUID sessionId = UUID.randomUUID();
+        when(queueSessionRepository.findById(sessionId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(
+                sessionId, UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("Queue session not found");
+
+        verifyNoInteractions(queueEntryRepository);
+        verifyNoCallWrites();
     }
 
     private void stubJoinChecks(QueueSession session, UUID customerUserId, long activeCount) {
