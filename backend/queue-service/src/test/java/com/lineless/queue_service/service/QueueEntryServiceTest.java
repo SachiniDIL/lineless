@@ -25,6 +25,9 @@ import org.springframework.beans.BeanUtils;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,13 +61,16 @@ class QueueEntryServiceTest {
 
     private QueueEntryService queueEntryService;
 
+    private static final Instant CALL_TIME = Instant.parse("2031-03-10T08:30:00Z");
+
     @BeforeEach
     void setUp() {
         queueEntryService = new QueueEntryService(
                 queueEntryRepository,
                 queueSessionRepository,
                 queueOperationRepository,
-                outboxEventRepository
+                outboxEventRepository,
+                Clock.fixed(CALL_TIME, ZoneOffset.UTC)
         );
         lenient().when(queueEntryRepository.saveAndFlush(any(QueueEntry.class)))
                 .thenAnswer(invocation -> {
@@ -75,6 +81,8 @@ class QueueEntryServiceTest {
                     return entry;
                 });
         lenient().when(queueSessionRepository.save(any(QueueSession.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        lenient().when(queueEntryRepository.save(any(QueueEntry.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
     }
 
@@ -328,6 +336,235 @@ class QueueEntryServiceTest {
         verify(queueEntryRepository).saveAndFlush(entry);
     }
 
+    @Test
+    void shouldCallLowestWaitingTicketAndCreateAuditAndOutboxEvent() {
+        UUID administratorUserId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        session.setScheduledStartAt(CALL_TIME);
+        QueueEntry lowestTicket = createQueueEntry(
+                session, 4, QueueEntryStatus.WAITING
+        );
+        createQueueEntry(session, 8, QueueEntryStatus.WAITING);
+        createQueueEntry(session, 12, QueueEntryStatus.WAITING);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.CALLED
+        )).thenReturn(Optional.empty());
+        when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.WAITING
+        )).thenReturn(Optional.of(lowestTicket));
+
+        QueueEntry calledEntry = queueEntryService.callNext(
+                session.getId(), administratorUserId
+        );
+
+        assertThat(calledEntry).isSameAs(lowestTicket);
+        assertThat(calledEntry.getStatus()).isEqualTo(QueueEntryStatus.CALLED);
+        assertThat(calledEntry.getCalledAt()).isEqualTo(CALL_TIME);
+        verify(queueEntryRepository).save(lowestTicket);
+
+        ArgumentCaptor<QueueOperation> operationCaptor =
+                ArgumentCaptor.forClass(QueueOperation.class);
+        verify(queueOperationRepository).save(operationCaptor.capture());
+        assertThat(operationCaptor.getValue().getQueueEntry()).isSameAs(lowestTicket);
+        assertThat(operationCaptor.getValue().getOperationType())
+                .isEqualTo(QueueOperationType.CALLED);
+        assertThat(operationCaptor.getValue().getPerformedByUserId())
+                .isEqualTo(administratorUserId);
+
+        ArgumentCaptor<OutboxEvent> eventCaptor =
+                ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(eventCaptor.capture());
+        OutboxEvent event = eventCaptor.getValue();
+        assertThat(event.getAggregateType()).isEqualTo("QueueEntry");
+        assertThat(event.getAggregateId()).isEqualTo(lowestTicket.getId());
+        assertThat(event.getEventType()).isEqualTo("QUEUE_ENTRY_CALLED");
+        assertThat(event.getPayload().get("entryId").asString())
+                .isEqualTo(lowestTicket.getId().toString());
+        assertThat(event.getPayload().get("sessionId").asString())
+                .isEqualTo(session.getId().toString());
+        assertThat(event.getPayload().get("queueId").asString())
+                .isEqualTo(session.getQueue().getId().toString());
+        assertThat(event.getPayload().get("customerUserId").asString())
+                .isEqualTo(lowestTicket.getCustomerUserId().toString());
+        assertThat(event.getPayload().get("ticketNumber").asInt()).isEqualTo(4);
+        assertThat(event.getPayload().get("ticketCode").asString()).isEqualTo("Q004");
+        assertThat(event.getPayload().get("status").asString()).isEqualTo("CALLED");
+
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(
+                queueSessionRepository,
+                queueEntryRepository
+        );
+        inOrder.verify(queueSessionRepository).findByIdForUpdate(session.getId());
+        inOrder.verify(queueEntryRepository).findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.CALLED
+        );
+        inOrder.verify(queueEntryRepository).findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.WAITING
+        );
+    }
+
+    @Test
+    void shouldAllowCallingExactlyAtScheduledStartTime() {
+        QueueSession session = createSession(10, 1);
+        session.setScheduledStartAt(CALL_TIME);
+        stubCallNext(session, Optional.of(createQueueEntry(
+                session, 1, QueueEntryStatus.WAITING
+        )));
+
+        QueueEntry result = queueEntryService.callNext(
+                session.getId(), UUID.randomUUID()
+        );
+
+        assertThat(result.getCalledAt()).isEqualTo(CALL_TIME);
+    }
+
+    @Test
+    void shouldAllowCallingAfterScheduledStartTime() {
+        Instant afterStart = CALL_TIME.plusSeconds(1);
+        queueEntryService = new QueueEntryService(
+                queueEntryRepository,
+                queueSessionRepository,
+                queueOperationRepository,
+                outboxEventRepository,
+                Clock.fixed(afterStart, ZoneOffset.UTC)
+        );
+        QueueSession session = createSession(10, 1);
+        session.setScheduledStartAt(CALL_TIME);
+        stubCallNext(session, Optional.of(createQueueEntry(
+                session, 1, QueueEntryStatus.WAITING
+        )));
+
+        QueueEntry result = queueEntryService.callNext(
+                session.getId(), UUID.randomUUID()
+        );
+
+        assertThat(result.getCalledAt()).isEqualTo(afterStart);
+    }
+
+    @Test
+    void shouldRejectCallingBeforeScheduledStartTime() {
+        queueEntryService = new QueueEntryService(
+                queueEntryRepository,
+                queueSessionRepository,
+                queueOperationRepository,
+                outboxEventRepository,
+                Clock.fixed(CALL_TIME.minusNanos(1), ZoneOffset.UTC)
+        );
+        QueueSession session = createSession(10, 1);
+        session.setScheduledStartAt(CALL_TIME);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+
+        assertThatThrownBy(() -> queueEntryService.callNext(
+                session.getId(), UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("before the session starts");
+
+        verifyNoCallWrites();
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldRejectCallingWhenAnEntryIsAlreadyCalled() {
+        QueueSession session = createSession(10, 1);
+        session.setScheduledStartAt(CALL_TIME);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.CALLED
+        )).thenReturn(Optional.of(createQueueEntry(
+                session, 2, QueueEntryStatus.CALLED
+        )));
+
+        assertThatThrownBy(() -> queueEntryService.callNext(
+                session.getId(), UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("already being called");
+
+        verify(queueEntryRepository, never())
+                .findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                        session.getId(), QueueEntryStatus.WAITING
+                );
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldRejectCallingWhenNoWaitingEntriesExist() {
+        QueueSession session = createSession(10, 1);
+        session.setScheduledStartAt(CALL_TIME);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.CALLED
+        )).thenReturn(Optional.empty());
+        when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.WAITING
+        )).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.callNext(
+                session.getId(), UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("No waiting queue entries");
+
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldRejectCallForMissingSession() {
+        UUID sessionId = UUID.randomUUID();
+        when(queueSessionRepository.findByIdForUpdate(sessionId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.callNext(
+                sessionId, UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("Queue session not found");
+
+        verifyNoCallWrites();
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldRejectCallForNonOpenSession() {
+        for (QueueSessionStatus status : List.of(
+                QueueSessionStatus.PAUSED,
+                QueueSessionStatus.CLOSED,
+                QueueSessionStatus.CANCELLED
+        )) {
+            QueueSession session = createSession(10, 1);
+            session.setStatus(status);
+            when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                    .thenReturn(Optional.of(session));
+
+            assertThatThrownBy(() -> queueEntryService.callNext(
+                    session.getId(), UUID.randomUUID()
+            )).isInstanceOf(QueueValidationException.class)
+                    .hasMessageContaining(status.name());
+        }
+
+        verifyNoCallWrites();
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldRejectCallWhenSessionOrAdministratorIdIsMissing() {
+        assertThatThrownBy(() -> queueEntryService.callNext(null, UUID.randomUUID()))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("session ID");
+        assertThatThrownBy(() -> queueEntryService.callNext(UUID.randomUUID(), null))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("administrator user ID");
+
+        verifyNoInteractions(
+                queueSessionRepository,
+                queueEntryRepository,
+                queueOperationRepository,
+                outboxEventRepository
+        );
+    }
+
     private void stubJoinChecks(QueueSession session, UUID customerUserId, long activeCount) {
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
@@ -335,6 +572,17 @@ class QueueEntryServiceTest {
         when(queueEntryRepository.countBySessionIdAndStatusIn(
                 session.getId(), ACTIVE_STATUSES
         )).thenReturn(activeCount);
+    }
+
+    private void stubCallNext(QueueSession session, Optional<QueueEntry> waitingEntry) {
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.CALLED
+        )).thenReturn(Optional.empty());
+        when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                session.getId(), QueueEntryStatus.WAITING
+        )).thenReturn(waitingEntry);
     }
 
     private void stubCustomerHasNoActiveEntry(QueueSession session, UUID customerUserId) {
@@ -364,7 +612,23 @@ class QueueEntryServiceTest {
         session.setCapacity(capacity);
         session.setNextTicketNumber(nextTicketNumber);
         session.setStatus(QueueSessionStatus.OPEN);
+        session.setScheduledStartAt(CALL_TIME);
         return session;
+    }
+
+    private QueueEntry createQueueEntry(
+            QueueSession session,
+            int ticketNumber,
+            QueueEntryStatus status
+    ) {
+        QueueEntry entry = BeanUtils.instantiateClass(QueueEntry.class);
+        entry.setId(UUID.randomUUID());
+        entry.setSession(session);
+        entry.setCustomerUserId(UUID.randomUUID());
+        entry.setTicketNumber(ticketNumber);
+        entry.setTicketCode(String.format("Q%03d", ticketNumber));
+        entry.setStatus(status);
+        return entry;
     }
 
     private QueueEntry createEntry(
@@ -383,6 +647,12 @@ class QueueEntryServiceTest {
     private void verifyNoCreatedRecords() {
         verify(queueEntryRepository, never()).saveAndFlush(any(QueueEntry.class));
         verify(queueSessionRepository, never()).save(any(QueueSession.class));
+        verify(queueOperationRepository, never()).save(any(QueueOperation.class));
+        verify(outboxEventRepository, never()).save(any(OutboxEvent.class));
+    }
+
+    private void verifyNoCallWrites() {
+        verify(queueEntryRepository, never()).save(any(QueueEntry.class));
         verify(queueOperationRepository, never()).save(any(QueueOperation.class));
         verify(outboxEventRepository, never()).save(any(OutboxEvent.class));
     }

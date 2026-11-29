@@ -19,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -36,6 +38,7 @@ public class QueueEntryService {
     private final QueueSessionRepository queueSessionRepository;
     private final QueueOperationRepository queueOperationRepository;
     private final OutboxEventRepository outboxEventRepository;
+    private final Clock clock;
 
     @Transactional
     public QueueEntry joinQueue(UUID sessionId, UUID customerUserId) {
@@ -104,7 +107,76 @@ public class QueueEntryService {
         return savedEntry;
     }
 
+    @Transactional
+    public QueueEntry callNext(UUID sessionId, UUID actingAdministratorUserId) {
+        requireId(sessionId, "session ID");
+        requireId(actingAdministratorUserId, "administrator user ID");
+
+        QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue session not found: " + sessionId
+                ));
+
+        if (session.getStatus() != QueueSessionStatus.OPEN) {
+            throw new QueueValidationException(
+                    "Cannot call an entry in a session with status " + session.getStatus()
+            );
+        }
+        if (session.getScheduledStartAt() == null) {
+            throw new QueueValidationException("Session scheduled start time is required");
+        }
+
+        Instant now = clock.instant();
+        if (now.isBefore(session.getScheduledStartAt())) {
+            throw new QueueValidationException("Cannot call entries before the session starts");
+        }
+
+        boolean anotherEntryIsCalled = queueEntryRepository
+                .findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                        sessionId,
+                        QueueEntryStatus.CALLED
+                )
+                .isPresent();
+        if (anotherEntryIsCalled) {
+            throw new QueueValidationException(
+                    "A queue entry is already being called in this session"
+            );
+        }
+
+        QueueEntry entry = queueEntryRepository
+                .findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                        sessionId,
+                        QueueEntryStatus.WAITING
+                )
+                .orElseThrow(() -> new QueueValidationException(
+                        "No waiting queue entries remain in this session"
+                ));
+
+        entry.setStatus(QueueEntryStatus.CALLED);
+        entry.setCalledAt(now);
+        QueueEntry savedEntry = queueEntryRepository.save(entry);
+
+        QueueOperation operation = BeanUtils.instantiateClass(QueueOperation.class);
+        operation.setQueueEntry(savedEntry);
+        operation.setOperationType(QueueOperationType.CALLED);
+        operation.setPerformedByUserId(actingAdministratorUserId);
+        queueOperationRepository.save(operation);
+
+        OutboxEvent outboxEvent = BeanUtils.instantiateClass(OutboxEvent.class);
+        outboxEvent.setAggregateType("QueueEntry");
+        outboxEvent.setAggregateId(savedEntry.getId());
+        outboxEvent.setEventType("QUEUE_ENTRY_CALLED");
+        outboxEvent.setPayload(createEntryEventPayload(savedEntry));
+        outboxEventRepository.save(outboxEvent);
+
+        return savedEntry;
+    }
+
     private ObjectNode createJoinedEventPayload(QueueEntry entry) {
+        return createEntryEventPayload(entry);
+    }
+
+    private ObjectNode createEntryEventPayload(QueueEntry entry) {
         ObjectNode payload = JsonNodeFactory.instance.objectNode();
         payload.put("entryId", entry.getId().toString());
         payload.put("sessionId", entry.getSession().getId().toString());
