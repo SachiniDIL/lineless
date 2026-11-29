@@ -116,6 +116,19 @@ public class QueueService {
     }
 
     @Transactional(readOnly = true)
+    public List<Queue> getQueuesVisibleToUser(UUID businessId, UUID userId) {
+        requireId(userId, "user ID");
+        Business business = businessRepository.findById(requireId(businessId, "business ID"))
+                .orElseThrow(() -> new BusinessNotFoundException(businessId));
+
+        if (!business.isPublic() && !business.getOwnerUserId().equals(userId)) {
+            throw new BusinessNotFoundException(businessId);
+        }
+
+        return queueRepository.findByBusinessId(businessId);
+    }
+
+    @Transactional(readOnly = true)
     public List<Queue> getActiveQueuesByBusiness(UUID businessId, UUID actingOwnerUserId) {
         validateOwner(actingOwnerUserId);
         findOwnedBusiness(businessId, actingOwnerUserId);

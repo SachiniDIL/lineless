@@ -3,6 +3,7 @@ package com.lineless.queue_service.service;
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.entity.Queue;
 import com.lineless.queue_service.exception.BusinessAccessDeniedException;
+import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.exception.DuplicateQueueNameException;
 import com.lineless.queue_service.exception.QueueAccessDeniedException;
 import com.lineless.queue_service.exception.QueueInUseException;
@@ -240,6 +241,83 @@ class QueueServiceTest {
                 .containsExactly(active, inactive);
         assertThat(queueService.getActiveQueuesByBusiness(businessId, ownerId))
                 .containsExactly(active);
+    }
+
+    @Test
+    void shouldAllowNonOwnerToViewQueuesOfPublicBusinessIncludingInactiveQueues() {
+        UUID ownerId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(ownerId, businessId);
+        Queue active = createQueue(ownerId, business, "Active");
+        Queue inactive = createQueue(ownerId, business, "Inactive");
+        inactive.setActive(false);
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(active, inactive));
+
+        assertThat(queueService.getQueuesVisibleToUser(businessId, userId))
+                .containsExactly(active, inactive);
+        verify(queueRepository).findByBusinessId(businessId);
+    }
+
+    @Test
+    void shouldAllowOwnerToViewQueuesOfPublicBusiness() {
+        UUID ownerId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(ownerId, businessId);
+        Queue queue = createQueue(ownerId, business, "Main");
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
+
+        assertThat(queueService.getQueuesVisibleToUser(businessId, ownerId))
+                .containsExactly(queue);
+    }
+
+    @Test
+    void shouldAllowOwnerToViewQueuesOfPrivateBusiness() {
+        UUID ownerId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(ownerId, businessId);
+        business.setPublic(false);
+        Queue queue = createQueue(ownerId, business, "Private Queue");
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
+
+        assertThat(queueService.getQueuesVisibleToUser(businessId, ownerId))
+                .containsExactly(queue);
+    }
+
+    @Test
+    void shouldHideQueuesOfPrivateBusinessFromNonOwner() {
+        UUID ownerId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(ownerId, businessId);
+        business.setPublic(false);
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+
+        assertThatThrownBy(() -> queueService.getQueuesVisibleToUser(
+                businessId,
+                UUID.randomUUID()
+        )).isInstanceOf(BusinessNotFoundException.class);
+
+        verify(queueRepository, never()).findByBusinessId(businessId);
+    }
+
+    @Test
+    void shouldRejectMissingBusinessWhenRetrievingVisibleQueues() {
+        UUID businessId = UUID.randomUUID();
+        when(businessRepository.findById(businessId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueService.getQueuesVisibleToUser(
+                businessId,
+                UUID.randomUUID()
+        )).isInstanceOf(BusinessNotFoundException.class);
+
+        verify(queueRepository, never()).findByBusinessId(businessId);
     }
 
     @Test
