@@ -33,4 +33,6 @@ public interface QueueEntryRepository extends JpaRepository<QueueEntry, UUID> {
             UUID sessionId,
             QueueEntryStatus status
     );
+
+    Optional<QueueEntry> findByIdAndSessionId(UUID id, UUID sessionId);
 }
