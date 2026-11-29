@@ -152,6 +152,8 @@ services:
 
       JWT_PRIVATE_KEY_PATH: ${JWT_PRIVATE_KEY_PATH:-/run/secrets/jwt-private.pem}
       JWT_PUBLIC_KEY_PATH: ${JWT_PUBLIC_KEY_PATH:-/run/secrets/jwt-public.pem}
+      JWT_ISSUER: ${JWT_ISSUER:-https://lineless-auth}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-lineless-api}
 
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -214,7 +216,9 @@ services:
 
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
 
-      JWT_PUBLIC_KEY_PATH: ${JWT_PUBLIC_KEY_PATH:-/run/secrets/jwt-public.pem}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
+      JWT_ISSUER: ${JWT_ISSUER:-https://lineless-auth}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-lineless-api}
 
     ports:
       - "8081:8081"

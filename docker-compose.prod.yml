@@ -92,6 +92,9 @@ services:
 
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
+      JWT_ISSUER: ${JWT_ISSUER:?Production JWT issuer required}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?Production JWT audience required}
 
   notification-service:
     ports: []
@@ -110,4 +113,4 @@ services:
     restart: unless-stopped
 
   
-  
+
