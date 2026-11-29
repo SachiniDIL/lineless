@@ -6,6 +6,7 @@ import com.lineless.queue_service.entity.QueueOperation;
 import com.lineless.queue_service.entity.QueueSession;
 import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
 import com.lineless.queue_service.dto.responses.MyQueueEntryResponse;
+import com.lineless.queue_service.dto.responses.SessionQueueEntryResponse;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
@@ -426,6 +427,30 @@ public class QueueEntryService {
                 .stream()
                 .map(entry -> new MyQueueEntryResponse(
                         entry.getId(),
+                        entry.getTicketNumber(),
+                        entry.getTicketCode(),
+                        entry.getStatus(),
+                        entry.getJoinedAt(),
+                        entry.getCalledAt(),
+                        entry.getCompletedAt()
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<SessionQueueEntryResponse> getSessionEntries(UUID sessionId) {
+        requireId(sessionId, "session ID");
+
+        queueSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue session not found: " + sessionId
+                ));
+
+        return queueEntryRepository.findBySessionIdOrderByTicketNumberAsc(sessionId)
+                .stream()
+                .map(entry -> new SessionQueueEntryResponse(
+                        entry.getId(),
+                        entry.getCustomerUserId(),
                         entry.getTicketNumber(),
                         entry.getTicketCode(),
                         entry.getStatus(),
