@@ -1,0 +1,124 @@
+package com.lineless.queue_service.service;
+
+import com.lineless.queue_service.entity.OutboxEvent;
+import com.lineless.queue_service.entity.QueueEntry;
+import com.lineless.queue_service.entity.QueueOperation;
+import com.lineless.queue_service.entity.QueueSession;
+import com.lineless.queue_service.enums.QueueEntryStatus;
+import com.lineless.queue_service.enums.QueueOperationType;
+import com.lineless.queue_service.enums.QueueSessionStatus;
+import com.lineless.queue_service.exception.QueueValidationException;
+import com.lineless.queue_service.repository.OutboxEventRepository;
+import com.lineless.queue_service.repository.QueueEntryRepository;
+import com.lineless.queue_service.repository.QueueOperationRepository;
+import com.lineless.queue_service.repository.QueueSessionRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.BeanUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class QueueEntryService {
+
+    private static final List<QueueEntryStatus> ACTIVE_ENTRY_STATUSES = List.of(
+            QueueEntryStatus.WAITING,
+            QueueEntryStatus.CALLED
+    );
+
+    private final QueueEntryRepository queueEntryRepository;
+    private final QueueSessionRepository queueSessionRepository;
+    private final QueueOperationRepository queueOperationRepository;
+    private final OutboxEventRepository outboxEventRepository;
+
+    @Transactional
+    public QueueEntry joinQueue(UUID sessionId, UUID customerUserId) {
+        requireId(sessionId, "session ID");
+        requireId(customerUserId, "customer user ID");
+
+        QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue session not found: " + sessionId
+                ));
+
+        if (session.getStatus() != QueueSessionStatus.OPEN) {
+            throw new QueueValidationException(
+                    "Cannot join a session in status " + session.getStatus()
+            );
+        }
+
+        boolean alreadyHasActiveEntry = queueEntryRepository
+                .findFirstBySessionIdAndCustomerUserIdAndStatusInOrderByTicketNumberAsc(
+                        sessionId,
+                        customerUserId,
+                        ACTIVE_ENTRY_STATUSES
+                )
+                .isPresent();
+        if (alreadyHasActiveEntry) {
+            throw new QueueValidationException(
+                    "Customer already has an active entry in this session"
+            );
+        }
+
+        long activeEntryCount = queueEntryRepository.countBySessionIdAndStatusIn(
+                sessionId,
+                ACTIVE_ENTRY_STATUSES
+        );
+        if (activeEntryCount >= session.getCapacity()) {
+            throw new QueueValidationException("Queue session has reached its capacity");
+        }
+
+        int ticketNumber = session.getNextTicketNumber();
+        String ticketCode = String.format(Locale.ROOT, "Q%03d", ticketNumber);
+
+        QueueEntry entry = BeanUtils.instantiateClass(QueueEntry.class);
+        entry.setSession(session);
+        entry.setCustomerUserId(customerUserId);
+        entry.setTicketNumber(ticketNumber);
+        entry.setTicketCode(ticketCode);
+        entry.setStatus(QueueEntryStatus.WAITING);
+        QueueEntry savedEntry = queueEntryRepository.saveAndFlush(entry);
+
+        session.setNextTicketNumber(ticketNumber + 1);
+        queueSessionRepository.save(session);
+
+        QueueOperation operation = BeanUtils.instantiateClass(QueueOperation.class);
+        operation.setQueueEntry(savedEntry);
+        operation.setOperationType(QueueOperationType.JOINED);
+        operation.setPerformedByUserId(customerUserId);
+        queueOperationRepository.save(operation);
+
+        OutboxEvent outboxEvent = BeanUtils.instantiateClass(OutboxEvent.class);
+        outboxEvent.setAggregateType("QueueEntry");
+        outboxEvent.setAggregateId(savedEntry.getId());
+        outboxEvent.setEventType("QUEUE_ENTRY_JOINED");
+        outboxEvent.setPayload(createJoinedEventPayload(savedEntry));
+        outboxEventRepository.save(outboxEvent);
+
+        return savedEntry;
+    }
+
+    private ObjectNode createJoinedEventPayload(QueueEntry entry) {
+        ObjectNode payload = JsonNodeFactory.instance.objectNode();
+        payload.put("entryId", entry.getId().toString());
+        payload.put("sessionId", entry.getSession().getId().toString());
+        payload.put("queueId", entry.getSession().getQueue().getId().toString());
+        payload.put("customerUserId", entry.getCustomerUserId().toString());
+        payload.put("ticketNumber", entry.getTicketNumber());
+        payload.put("ticketCode", entry.getTicketCode());
+        payload.put("status", entry.getStatus().name());
+        return payload;
+    }
+
+    private void requireId(UUID id, String fieldName) {
+        if (id == null) {
+            throw new QueueValidationException(fieldName + " is required");
+        }
+    }
+}
