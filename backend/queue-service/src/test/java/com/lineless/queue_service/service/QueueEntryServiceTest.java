@@ -892,6 +892,189 @@ class QueueEntryServiceTest {
         verifyNoCallWrites();
     }
 
+    @Test
+    void shouldLeaveWaitingEntryAndCreateAuditAndOutboxEvent() {
+        UUID customerUserId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = createQueueEntry(session, 7, QueueEntryStatus.WAITING);
+        entry.setCustomerUserId(customerUserId);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findByIdAndSessionId(entry.getId(), session.getId()))
+                .thenReturn(Optional.of(entry));
+
+        QueueEntry leftEntry = queueEntryService.leaveQueue(
+                session.getId(), entry.getId(), customerUserId
+        );
+
+        assertThat(leftEntry).isSameAs(entry);
+        assertThat(leftEntry.getStatus()).isEqualTo(QueueEntryStatus.LEFT);
+        verify(queueEntryRepository).save(entry);
+
+        ArgumentCaptor<QueueOperation> operationCaptor =
+                ArgumentCaptor.forClass(QueueOperation.class);
+        verify(queueOperationRepository).save(operationCaptor.capture());
+        assertThat(operationCaptor.getValue().getQueueEntry()).isSameAs(entry);
+        assertThat(operationCaptor.getValue().getOperationType())
+                .isEqualTo(QueueOperationType.LEFT);
+        assertThat(operationCaptor.getValue().getPerformedByUserId())
+                .isEqualTo(customerUserId);
+
+        ArgumentCaptor<OutboxEvent> eventCaptor =
+                ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(eventCaptor.capture());
+        OutboxEvent event = eventCaptor.getValue();
+        assertThat(event.getAggregateType()).isEqualTo("QueueEntry");
+        assertThat(event.getAggregateId()).isEqualTo(entry.getId());
+        assertThat(event.getEventType()).isEqualTo("QUEUE_ENTRY_LEFT");
+        assertThat(event.getPayload().get("entryId").asString())
+                .isEqualTo(entry.getId().toString());
+        assertThat(event.getPayload().get("sessionId").asString())
+                .isEqualTo(session.getId().toString());
+        assertThat(event.getPayload().get("queueId").asString())
+                .isEqualTo(session.getQueue().getId().toString());
+        assertThat(event.getPayload().get("customerUserId").asString())
+                .isEqualTo(customerUserId.toString());
+        assertThat(event.getPayload().get("ticketNumber").asInt()).isEqualTo(7);
+        assertThat(event.getPayload().get("ticketCode").asString()).isEqualTo("Q007");
+        assertThat(event.getPayload().get("status").asString()).isEqualTo("LEFT");
+
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(
+                queueSessionRepository,
+                queueEntryRepository
+        );
+        inOrder.verify(queueSessionRepository)
+                .findByIdForUpdate(session.getId());
+        inOrder.verify(queueEntryRepository)
+                .findByIdAndSessionId(entry.getId(), session.getId());
+    }
+
+    @Test
+    void shouldRejectLeavingWhenAnyIdIsMissing() {
+        UUID sessionId = UUID.randomUUID();
+        UUID entryId = UUID.randomUUID();
+        UUID customerUserId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> queueEntryService.leaveQueue(
+                null, entryId, customerUserId
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("session ID");
+        assertThatThrownBy(() -> queueEntryService.leaveQueue(
+                sessionId, null, customerUserId
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("entry ID");
+        assertThatThrownBy(() -> queueEntryService.leaveQueue(
+                sessionId, entryId, null
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("customer user ID");
+
+        verifyNoInteractions(
+                queueSessionRepository,
+                queueEntryRepository,
+                queueOperationRepository,
+                outboxEventRepository
+        );
+    }
+
+    @Test
+    void shouldRejectLeavingWhenSessionIsMissing() {
+        UUID sessionId = UUID.randomUUID();
+        when(queueSessionRepository.findByIdForUpdate(sessionId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.leaveQueue(
+                sessionId, UUID.randomUUID(), UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("Queue session not found");
+
+        verifyNoCallWrites();
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldRejectLeavingWhenSessionIsNotOpen() {
+        for (QueueSessionStatus status : List.of(
+                QueueSessionStatus.PAUSED,
+                QueueSessionStatus.CLOSED,
+                QueueSessionStatus.CANCELLED
+        )) {
+            QueueSession session = createSession(10, 1);
+            session.setStatus(status);
+            when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                    .thenReturn(Optional.of(session));
+
+            assertThatThrownBy(() -> queueEntryService.leaveQueue(
+                    session.getId(), UUID.randomUUID(), UUID.randomUUID()
+            )).isInstanceOf(QueueValidationException.class)
+                    .hasMessageContaining(status.name());
+        }
+
+        verifyNoCallWrites();
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldRejectLeavingEntryNotFoundInSession() {
+        QueueSession session = createSession(10, 1);
+        UUID entryId = UUID.randomUUID();
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findByIdAndSessionId(entryId, session.getId()))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.leaveQueue(
+                session.getId(), entryId, UUID.randomUUID()
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("Queue entry not found in session");
+
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldRejectLeavingEntryOwnedByAnotherCustomer() {
+        UUID customerUserId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = createQueueEntry(session, 3, QueueEntryStatus.WAITING);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueEntryRepository.findByIdAndSessionId(entry.getId(), session.getId()))
+                .thenReturn(Optional.of(entry));
+
+        assertThatThrownBy(() -> queueEntryService.leaveQueue(
+                session.getId(), entry.getId(), customerUserId
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("does not belong to this customer");
+
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldRejectLeavingEntryUnlessItsStatusIsWaiting() {
+        UUID customerUserId = UUID.randomUUID();
+        for (QueueEntryStatus status : List.of(
+                QueueEntryStatus.CALLED,
+                QueueEntryStatus.COMPLETED,
+                QueueEntryStatus.SKIPPED,
+                QueueEntryStatus.LEFT,
+                QueueEntryStatus.CANCELLED
+        )) {
+            QueueSession session = createSession(10, 1);
+            QueueEntry entry = createQueueEntry(session, 4, status);
+            entry.setCustomerUserId(customerUserId);
+            when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                    .thenReturn(Optional.of(session));
+            doReturn(Optional.of(entry)).when(queueEntryRepository)
+                    .findByIdAndSessionId(entry.getId(), session.getId());
+
+            assertThatThrownBy(() -> queueEntryService.leaveQueue(
+                    session.getId(), entry.getId(), customerUserId
+            )).isInstanceOf(QueueValidationException.class)
+                    .hasMessageContaining(status.name());
+        }
+
+        verifyNoCallWrites();
+    }
+
     private void stubJoinChecks(QueueSession session, UUID customerUserId, long activeCount) {
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));

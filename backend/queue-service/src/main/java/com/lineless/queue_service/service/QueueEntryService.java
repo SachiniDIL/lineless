@@ -271,6 +271,54 @@ public class QueueEntryService {
         return savedEntry;
     }
 
+    @Transactional
+    public QueueEntry leaveQueue(UUID sessionId, UUID entryId, UUID customerUserId) {
+        requireId(sessionId, "session ID");
+        requireId(entryId, "entry ID");
+        requireId(customerUserId, "customer user ID");
+
+        QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue session not found: " + sessionId
+                ));
+        if (session.getStatus() != QueueSessionStatus.OPEN) {
+            throw new QueueValidationException(
+                    "Cannot leave an entry in a session with status " + session.getStatus()
+            );
+        }
+
+        QueueEntry entry = queueEntryRepository.findByIdAndSessionId(entryId, sessionId)
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue entry not found in session: " + entryId
+                ));
+        if (!customerUserId.equals(entry.getCustomerUserId())) {
+            throw new QueueValidationException("Queue entry does not belong to this customer");
+        }
+        if (entry.getStatus() != QueueEntryStatus.WAITING) {
+            throw new QueueValidationException(
+                    "Cannot leave a queue entry in status " + entry.getStatus()
+            );
+        }
+
+        entry.setStatus(QueueEntryStatus.LEFT);
+        QueueEntry savedEntry = queueEntryRepository.save(entry);
+
+        QueueOperation operation = BeanUtils.instantiateClass(QueueOperation.class);
+        operation.setQueueEntry(savedEntry);
+        operation.setOperationType(QueueOperationType.LEFT);
+        operation.setPerformedByUserId(customerUserId);
+        queueOperationRepository.save(operation);
+
+        OutboxEvent outboxEvent = BeanUtils.instantiateClass(OutboxEvent.class);
+        outboxEvent.setAggregateType("QueueEntry");
+        outboxEvent.setAggregateId(savedEntry.getId());
+        outboxEvent.setEventType("QUEUE_ENTRY_LEFT");
+        outboxEvent.setPayload(createEntryEventPayload(savedEntry));
+        outboxEventRepository.save(outboxEvent);
+
+        return savedEntry;
+    }
+
     private ObjectNode createJoinedEventPayload(QueueEntry entry) {
         return createEntryEventPayload(entry);
     }
