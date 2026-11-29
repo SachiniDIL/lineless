@@ -6,6 +6,7 @@ import com.lineless.queue_service.entity.Queue;
 import com.lineless.queue_service.entity.QueueEntry;
 import com.lineless.queue_service.entity.QueueOperation;
 import com.lineless.queue_service.entity.QueueSession;
+import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
@@ -25,6 +26,7 @@ import org.springframework.beans.BeanUtils;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.LocalDate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -1260,6 +1262,116 @@ class QueueEntryServiceTest {
                 .hasMessageContaining("already being called");
 
         verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldReturnSessionSummaryWithAvailableSpacesAndNextTicketDetails() {
+        QueueSession session = createSession(10, 21);
+        session.setSessionDate(LocalDate.of(2031, 3, 10));
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
+                .thenReturn(4L);
+
+        QueueSessionSummaryResponse summary = queueEntryService.getSessionSummary(session.getId());
+
+        assertThat(summary.sessionId()).isEqualTo(session.getId());
+        assertThat(summary.status()).isEqualTo(QueueSessionStatus.OPEN);
+        assertThat(summary.sessionDate()).isEqualTo(session.getSessionDate());
+        assertThat(summary.scheduledStartAt()).isEqualTo(session.getScheduledStartAt());
+        assertThat(summary.capacity()).isEqualTo(10);
+        assertThat(summary.activeTicketCount()).isEqualTo(4);
+        assertThat(summary.availableSpaces()).isEqualTo(6);
+        assertThat(summary.isFull()).isFalse();
+        assertThat(summary.nextTicketNumber()).isEqualTo(21);
+        assertThat(summary.nextTicketCode()).isEqualTo("Q021");
+        verify(queueEntryRepository).countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES);
+        verifyNoCallWrites();
+        verify(queueSessionRepository, never()).save(any(QueueSession.class));
+
+        assertThat(QueueSessionSummaryResponse.class.getRecordComponents())
+                .extracting(java.lang.reflect.RecordComponent::getName)
+                .doesNotContain("customerUserId", "customerName", "ticketDetails", "entries");
+    }
+
+    @Test
+    void shouldReturnFullSessionSummaryWithoutNegativeAvailableSpaces() {
+        QueueSession session = createSession(3, 9);
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
+                .thenReturn(5L);
+
+        QueueSessionSummaryResponse summary = queueEntryService.getSessionSummary(session.getId());
+
+        assertThat(summary.activeTicketCount()).isEqualTo(5);
+        assertThat(summary.availableSpaces()).isZero();
+        assertThat(summary.isFull()).isTrue();
+        verifyNoCallWrites();
+        verify(queueSessionRepository, never()).save(any(QueueSession.class));
+    }
+
+    @Test
+    void shouldCountOnlyWaitingAndCalledEntriesInSessionSummary() {
+        QueueSession session = createSession(10, 6);
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
+                .thenReturn(2L);
+
+        QueueSessionSummaryResponse summary = queueEntryService.getSessionSummary(session.getId());
+
+        assertThat(summary.activeTicketCount()).isEqualTo(2);
+        verify(queueEntryRepository).countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES);
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldReturnSessionSummaryForEverySessionStatus() {
+        for (QueueSessionStatus status : List.of(
+                QueueSessionStatus.OPEN,
+                QueueSessionStatus.PAUSED,
+                QueueSessionStatus.CLOSED,
+                QueueSessionStatus.CANCELLED
+        )) {
+            QueueSession session = createSession(10, 3);
+            session.setStatus(status);
+            when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+            when(queueEntryRepository.countBySessionIdAndStatusIn(
+                    session.getId(), ACTIVE_STATUSES
+            )).thenReturn(0L);
+
+            QueueSessionSummaryResponse summary = queueEntryService.getSessionSummary(session.getId());
+
+            assertThat(summary.status()).isEqualTo(status);
+        }
+
+        verifyNoCallWrites();
+        verify(queueSessionRepository, never()).save(any(QueueSession.class));
+    }
+
+    @Test
+    void shouldRejectSessionSummaryWhenSessionDoesNotExist() {
+        UUID sessionId = UUID.randomUUID();
+        when(queueSessionRepository.findById(sessionId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService.getSessionSummary(sessionId))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("Queue session not found");
+
+        verifyNoInteractions(queueEntryRepository);
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldRejectSessionSummaryWhenSessionIdIsNull() {
+        assertThatThrownBy(() -> queueEntryService.getSessionSummary(null))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("session ID");
+
+        verifyNoInteractions(
+                queueSessionRepository,
+                queueEntryRepository,
+                queueOperationRepository,
+                outboxEventRepository
+        );
     }
 
     private void stubJoinChecks(QueueSession session, UUID customerUserId, long activeCount) {

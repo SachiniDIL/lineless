@@ -4,6 +4,7 @@ import com.lineless.queue_service.entity.OutboxEvent;
 import com.lineless.queue_service.entity.QueueEntry;
 import com.lineless.queue_service.entity.QueueOperation;
 import com.lineless.queue_service.entity.QueueSession;
+import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
@@ -379,6 +380,34 @@ public class QueueEntryService {
         outboxEventRepository.save(outboxEvent);
 
         return savedEntry;
+    }
+
+    @Transactional(readOnly = true)
+    public QueueSessionSummaryResponse getSessionSummary(UUID sessionId) {
+        requireId(sessionId, "session ID");
+
+        QueueSession session = queueSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new QueueValidationException(
+                        "Queue session not found: " + sessionId
+                ));
+        long activeTicketCount = queueEntryRepository.countBySessionIdAndStatusIn(
+                sessionId,
+                ACTIVE_ENTRY_STATUSES
+        );
+        int availableSpaces = (int) Math.max(0L, (long) session.getCapacity() - activeTicketCount);
+
+        return new QueueSessionSummaryResponse(
+                session.getId(),
+                session.getStatus(),
+                session.getSessionDate(),
+                session.getScheduledStartAt(),
+                session.getCapacity(),
+                activeTicketCount,
+                availableSpaces,
+                activeTicketCount >= session.getCapacity(),
+                session.getNextTicketNumber(),
+                String.format(Locale.ROOT, "Q%03d", session.getNextTicketNumber())
+        );
     }
 
     private ObjectNode createJoinedEventPayload(QueueEntry entry) {
