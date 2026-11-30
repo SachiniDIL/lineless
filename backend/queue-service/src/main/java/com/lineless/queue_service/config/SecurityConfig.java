@@ -27,6 +27,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/businesses").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/businesses/mine")
                         .authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/businesses/*/queues")
+                        .permitAll()
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/businesses/public",

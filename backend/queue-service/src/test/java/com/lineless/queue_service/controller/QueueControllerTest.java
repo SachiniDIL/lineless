@@ -111,6 +111,20 @@ class QueueControllerTest {
     }
 
     @Test
+    void shouldAllowAnonymousRequestToListVisibleQueuesAndPassNullUserId() throws Exception {
+        UUID businessId = UUID.randomUUID();
+        Queue queue = createQueue(businessId, "Public Queue", true);
+        when(queueService.getQueuesVisibleToUser(businessId, null)).thenReturn(List.of(queue));
+
+        mockMvc.perform(get("/api/v1/businesses/{businessId}/queues", businessId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].name").value("Public Queue"));
+
+        verify(queueService).getQueuesVisibleToUser(businessId, null);
+    }
+
+    @Test
     void shouldListActiveQueuesUsingAuthenticatedUserId() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
@@ -185,12 +199,28 @@ class QueueControllerTest {
 
     @Test
     void shouldRequireAuthenticationForQueueEndpoints() throws Exception {
-        mockMvc.perform(get("/api/v1/businesses/{businessId}/queues", UUID.randomUUID()))
+        UUID businessId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+
+        mockMvc.perform(get("/api/v1/businesses/{businessId}/queues/active", businessId))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(put("/api/v1/queues/{queueId}", UUID.randomUUID())
+
+        mockMvc.perform(post("/api/v1/businesses/{businessId}/queues", businessId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/api/v1/queues/{queueId}", queueId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/queues/{queueId}/activate", queueId))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/queues/{queueId}/deactivate", queueId))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/queues/{queueId}", queueId))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(queueService);
     }
 
     private Queue createQueue(UUID businessId, String name, boolean isActive) {

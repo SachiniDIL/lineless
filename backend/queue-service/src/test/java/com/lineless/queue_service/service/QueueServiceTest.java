@@ -262,6 +262,19 @@ class QueueServiceTest {
     }
 
     @Test
+    void shouldAllowAnonymousUserToViewQueuesOfPublicBusiness() {
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue queue = createQueue(UUID.randomUUID(), business, "Public Queue");
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
+
+        assertThat(queueService.getQueuesVisibleToUser(businessId, null))
+                .containsExactly(queue);
+    }
+
+    @Test
     void shouldAllowOwnerToViewQueuesOfPublicBusiness() {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
@@ -303,6 +316,19 @@ class QueueServiceTest {
                 businessId,
                 UUID.randomUUID()
         )).isInstanceOf(BusinessNotFoundException.class);
+
+        verify(queueRepository, never()).findByBusinessId(businessId);
+    }
+
+    @Test
+    void shouldHideQueuesOfPrivateBusinessFromAnonymousUser() {
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        business.setPublic(false);
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+
+        assertThatThrownBy(() -> queueService.getQueuesVisibleToUser(businessId, null))
+                .isInstanceOf(BusinessNotFoundException.class);
 
         verify(queueRepository, never()).findByBusinessId(businessId);
     }
