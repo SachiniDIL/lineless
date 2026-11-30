@@ -12,6 +12,7 @@ import com.lineless.queue_service.dto.responses.SessionQueueEntryResponse;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
+import com.lineless.queue_service.exception.QueueValidationCategory;
 import com.lineless.queue_service.exception.QueueValidationException;
 import com.lineless.queue_service.repository.OutboxEventRepository;
 import com.lineless.queue_service.repository.QueueEntryRepository;
@@ -1377,6 +1378,99 @@ class QueueEntryServiceTest {
     }
 
     @Test
+    void shouldAllowAnonymousUserToViewPublicBusinessSessionSummary() {
+        QueueSession session = createSession(10, 4);
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
+                .thenReturn(2L);
+
+        QueueSessionSummaryResponse summary = queueEntryService
+                .getSessionSummaryVisibleToUser(session.getId(), null);
+
+        assertThat(summary.sessionId()).isEqualTo(session.getId());
+        assertThat(summary.activeTicketCount()).isEqualTo(2);
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldAllowAuthenticatedCustomerToViewPublicBusinessSessionSummary() {
+        QueueSession session = createSession(10, 4);
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
+                .thenReturn(1L);
+
+        QueueSessionSummaryResponse summary = queueEntryService
+                .getSessionSummaryVisibleToUser(session.getId(), UUID.randomUUID());
+
+        assertThat(summary.sessionId()).isEqualTo(session.getId());
+        assertThat(summary.activeTicketCount()).isEqualTo(1);
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldAllowBusinessOwnerToViewPrivateBusinessSessionSummary() {
+        QueueSession session = createSession(10, 4);
+        session.getQueue().getBusiness().setPublic(false);
+        UUID ownerId = session.getQueue().getBusiness().getOwnerUserId();
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
+                .thenReturn(0L);
+
+        QueueSessionSummaryResponse summary = queueEntryService
+                .getSessionSummaryVisibleToUser(session.getId(), ownerId);
+
+        assertThat(summary.sessionId()).isEqualTo(session.getId());
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldHidePrivateBusinessSessionSummaryFromAnonymousUser() {
+        QueueSession session = createSession(10, 4);
+        session.getQueue().getBusiness().setPublic(false);
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+
+        assertThatThrownBy(() -> queueEntryService
+                .getSessionSummaryVisibleToUser(session.getId(), null))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessage("Queue session not found: " + session.getId())
+                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);
+
+        verifyNoInteractions(queueEntryRepository);
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldHidePrivateBusinessSessionSummaryFromOtherAuthenticatedUser() {
+        QueueSession session = createSession(10, 4);
+        session.getQueue().getBusiness().setPublic(false);
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+
+        assertThatThrownBy(() -> queueEntryService
+                .getSessionSummaryVisibleToUser(session.getId(), UUID.randomUUID()))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessage("Queue session not found: " + session.getId())
+                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);
+
+        verifyNoInteractions(queueEntryRepository);
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldReturnNotFoundWhenVisibleSessionSummarySessionDoesNotExist() {
+        UUID sessionId = UUID.randomUUID();
+        when(queueSessionRepository.findById(sessionId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueEntryService
+                .getSessionSummaryVisibleToUser(sessionId, null))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessage("Queue session not found: " + sessionId)
+                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);
+
+        verifyNoInteractions(queueEntryRepository);
+        verifyNoCallWrites();
+    }
+
+    @Test
     void shouldReturnOnlyCustomersEntriesInTicketNumberOrder() {
         UUID customerUserId = UUID.randomUUID();
         QueueSession session = createSession(10, 5);
@@ -1402,9 +1496,9 @@ class QueueEntryServiceTest {
         assertThat(entries).extracting(MyQueueEntryResponse::entryId)
                 .containsExactly(firstEntry.getId(), secondEntry.getId())
                 .doesNotContain(otherCustomerEntry.getId());
-        assertThat(entries.get(0).ticketCode()).isEqualTo("Q002");
-        assertThat(entries.get(0).status()).isEqualTo(QueueEntryStatus.WAITING);
-        assertThat(entries.get(0).joinedAt()).isEqualTo(firstEntry.getJoinedAt());
+        assertThat(entries.getFirst().ticketCode()).isEqualTo("Q002");
+        assertThat(entries.getFirst().status()).isEqualTo(QueueEntryStatus.WAITING);
+        assertThat(entries.getFirst().joinedAt()).isEqualTo(firstEntry.getJoinedAt());
         assertThat(entries.get(0).calledAt()).isNull();
         assertThat(entries.get(0).completedAt()).isNull();
         assertThat(entries.get(1).status()).isEqualTo(QueueEntryStatus.CALLED);
@@ -1533,7 +1627,7 @@ class QueueEntryServiceTest {
                 .containsExactly(firstEntry.getId(), secondEntry.getId());
         assertThat(entries).extracting(SessionQueueEntryResponse::customerUserId)
                 .containsExactly(firstEntry.getCustomerUserId(), secondEntry.getCustomerUserId());
-        assertThat(entries.get(0).ticketCode()).isEqualTo("Q002");
+        assertThat(entries.getFirst().ticketCode()).isEqualTo("Q002");
         assertThat(entries.get(0).status()).isEqualTo(QueueEntryStatus.WAITING);
         assertThat(entries.get(0).joinedAt()).isEqualTo(firstEntry.getJoinedAt());
         assertThat(entries.get(1).status()).isEqualTo(QueueEntryStatus.CALLED);

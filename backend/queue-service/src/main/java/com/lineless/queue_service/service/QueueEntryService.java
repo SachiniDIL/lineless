@@ -1,12 +1,9 @@
 package com.lineless.queue_service.service;
 
-import com.lineless.queue_service.entity.OutboxEvent;
-import com.lineless.queue_service.entity.QueueEntry;
-import com.lineless.queue_service.entity.QueueOperation;
-import com.lineless.queue_service.entity.QueueSession;
-import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
 import com.lineless.queue_service.dto.responses.MyQueueEntryResponse;
+import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
 import com.lineless.queue_service.dto.responses.SessionQueueEntryResponse;
+import com.lineless.queue_service.entity.*;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
@@ -27,6 +24,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -423,10 +421,29 @@ public class QueueEntryService {
         requireId(sessionId, "session ID");
 
         QueueSession session = queueSessionRepository.findById(sessionId)
-                .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId,
-                        QueueValidationCategory.NOT_FOUND
-                ));
+                .orElseThrow(() -> sessionNotFound(sessionId));
+        return createSessionSummary(sessionId, session);
+    }
+
+    @Transactional(readOnly = true)
+    public QueueSessionSummaryResponse getSessionSummaryVisibleToUser(
+            UUID sessionId,
+            UUID userId
+    ) {
+        requireId(sessionId, "session ID");
+
+        QueueSession session = queueSessionRepository.findById(sessionId)
+                .orElseThrow(() -> sessionNotFound(sessionId));
+        Business business = session.getQueue().getBusiness();
+        if (!business.isPublic()
+                && !Objects.equals(business.getOwnerUserId(), userId)) {
+            throw sessionNotFound(sessionId);
+        }
+
+        return createSessionSummary(sessionId, session);
+    }
+
+    private QueueSessionSummaryResponse createSessionSummary(UUID sessionId, QueueSession session) {
         long activeTicketCount = queueEntryRepository.countBySessionIdAndStatusIn(
                 sessionId,
                 ACTIVE_ENTRY_STATUSES
@@ -444,6 +461,13 @@ public class QueueEntryService {
                 activeTicketCount >= session.getCapacity(),
                 session.getNextTicketNumber(),
                 String.format(Locale.ROOT, "Q%03d", session.getNextTicketNumber())
+        );
+    }
+
+    private QueueValidationException sessionNotFound(UUID sessionId) {
+        return new QueueValidationException(
+                "Queue session not found: " + sessionId,
+                QueueValidationCategory.NOT_FOUND
         );
     }
 
