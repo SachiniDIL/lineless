@@ -1,0 +1,283 @@
+package com.lineless.queue_service.controller;
+
+import com.lineless.queue_service.config.SecurityConfig;
+import com.lineless.queue_service.dto.responses.MyQueueEntryResponse;
+import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
+import com.lineless.queue_service.entity.Business;
+import com.lineless.queue_service.entity.Queue;
+import com.lineless.queue_service.entity.QueueSession;
+import com.lineless.queue_service.enums.QueueEntryStatus;
+import com.lineless.queue_service.enums.QueueSessionStatus;
+import com.lineless.queue_service.security.AuthenticatedUser;
+import com.lineless.queue_service.service.QueueEntryService;
+import com.lineless.queue_service.service.QueueSessionService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(QueueSessionController.class)
+@Import({SecurityConfig.class, AuthenticatedUser.class,
+        QueueSessionControllerTest.JwtConverterConfig.class})
+class QueueSessionControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private QueueSessionService queueSessionService;
+
+    @MockitoBean
+    private QueueEntryService queueEntryService;
+
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
+    @Test
+    void shouldOpenSessionAndReturnCreatedResponse() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        QueueSession session = createSession(queueId);
+        when(queueSessionService.openSession(
+                eq(queueId), eq(userId), eq(LocalDate.of(2026, 12, 1)),
+                eq(Instant.parse("2026-12-01T10:00:00Z"))
+        )).thenReturn(session);
+
+        mockMvc.perform(post("/api/v1/queues/{queueId}/sessions", queueId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sessionDate":"2026-12-01","scheduledStartAt":"2026-12-01T10:00:00Z"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(session.getId().toString()))
+                .andExpect(jsonPath("$.queueId").value(queueId.toString()))
+                .andExpect(jsonPath("$.sessionDate").value("2026-12-01"))
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.capacity").value(12))
+                .andExpect(jsonPath("$.nextTicketNumber").value(3));
+
+        verify(queueSessionService).openSession(
+                queueId,
+                userId,
+                LocalDate.of(2026, 12, 1),
+                Instant.parse("2026-12-01T10:00:00Z")
+        );
+    }
+
+    @Test
+    void shouldRejectOpenRequestWithMissingRequiredFields() throws Exception {
+        mockMvc.perform(post("/api/v1/queues/{queueId}/sessions", UUID.randomUUID())
+                        .with(jwt())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(queueSessionService, queueEntryService);
+    }
+
+    @Test
+    void shouldPauseResumeAndCloseSessionUsingAuthenticatedUserId() throws Exception {
+        UUID userId = UUID.randomUUID();
+        QueueSession session = createSession(UUID.randomUUID());
+        UUID sessionId = session.getId();
+        when(queueSessionService.pauseSession(sessionId, userId)).thenReturn(session);
+        when(queueSessionService.resumeSession(sessionId, userId)).thenReturn(session);
+        when(queueSessionService.closeSession(sessionId, userId)).thenReturn(session);
+
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/pause", sessionId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(sessionId.toString()));
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/resume", sessionId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/close", sessionId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                .andExpect(status().isOk());
+
+        verify(queueSessionService).pauseSession(sessionId, userId);
+        verify(queueSessionService).resumeSession(sessionId, userId);
+        verify(queueSessionService).closeSession(sessionId, userId);
+    }
+
+    @Test
+    void shouldCancelSessionUsingAuthenticatedUserIdAndReason() throws Exception {
+        UUID userId = UUID.randomUUID();
+        QueueSession session = createSession(UUID.randomUUID());
+        session.setCancellationReason("Service unavailable");
+        when(queueSessionService.cancelSession(
+                session.getId(), userId, "Service unavailable"
+        )).thenReturn(session);
+
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/cancel", session.getId())
+                        .with(jwt().jwt(token -> token.subject(userId.toString())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"cancellationReason":"Service unavailable"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancellationReason").value("Service unavailable"));
+
+        verify(queueSessionService).cancelSession(
+                session.getId(), userId, "Service unavailable"
+        );
+    }
+
+    @Test
+    void shouldRejectBlankCancellationReasonBeforeCallingService() throws Exception {
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/cancel", UUID.randomUUID())
+                        .with(jwt())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cancellationReason\":\" \"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(queueSessionService);
+    }
+
+    @Test
+    void shouldAllowAnonymousAccessToSessionSummaryAndPassNullUserId() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        QueueSessionSummaryResponse summary = createSummary(sessionId);
+        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId, null)).thenReturn(summary);
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/summary", sessionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessionId").value(sessionId.toString()))
+                .andExpect(jsonPath("$.activeTicketCount").value(2));
+
+        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId, null);
+    }
+
+    @Test
+    void shouldPassAuthenticatedUserIdToSessionSummaryService() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId, userId))
+                .thenReturn(createSummary(sessionId));
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/summary", sessionId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                .andExpect(status().isOk());
+
+        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId, userId);
+    }
+
+    @Test
+    void shouldReturnAuthenticatedCustomersOwnEntries() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        List<MyQueueEntryResponse> entries = List.of(new MyQueueEntryResponse(
+                UUID.randomUUID(), 4, "Q004", QueueEntryStatus.WAITING,
+                Instant.parse("2026-12-01T09:00:00Z"), null, null
+        ));
+        when(queueEntryService.getMyQueueEntries(sessionId, customerId)).thenReturn(entries);
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
+                        .with(jwt().jwt(token -> token.subject(customerId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].ticketCode").value("Q004"))
+                .andExpect(jsonPath("$[0].status").value("WAITING"));
+
+        verify(queueEntryService).getMyQueueEntries(sessionId, customerId);
+    }
+
+    @Test
+    void shouldRequireAuthenticationForLifecycleAndOwnEntryEndpoints() throws Exception {
+        UUID queueId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/v1/queues/{queueId}/sessions", queueId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/pause", sessionId))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/resume", sessionId))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/close", sessionId))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/cancel", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(queueSessionService, queueEntryService);
+    }
+
+    private QueueSession createSession(UUID queueId) {
+        Business business = BeanUtils.instantiateClass(Business.class);
+        business.setId(UUID.randomUUID());
+        business.setOwnerUserId(UUID.randomUUID());
+        business.setName("Business");
+        business.setTimezone("Asia/Colombo");
+
+        Queue queue = BeanUtils.instantiateClass(Queue.class);
+        queue.setId(queueId);
+        queue.setBusiness(business);
+        queue.setName("Queue");
+
+        QueueSession session = BeanUtils.instantiateClass(QueueSession.class);
+        session.setId(UUID.randomUUID());
+        session.setQueue(queue);
+        session.setSessionDate(LocalDate.of(2026, 12, 1));
+        session.setStatus(QueueSessionStatus.OPEN);
+        session.setScheduledStartAt(Instant.parse("2026-12-01T10:00:00Z"));
+        session.setCapacity(12);
+        session.setNextTicketNumber(3);
+        session.setOpenedAt(Instant.parse("2026-12-01T09:55:00Z"));
+        session.setCreatedAt(Instant.parse("2026-12-01T09:55:00Z"));
+        return session;
+    }
+
+    private QueueSessionSummaryResponse createSummary(UUID sessionId) {
+        return new QueueSessionSummaryResponse(
+                sessionId,
+                QueueSessionStatus.OPEN,
+                LocalDate.of(2026, 12, 1),
+                Instant.parse("2026-12-01T10:00:00Z"),
+                12,
+                2,
+                10,
+                false,
+                3,
+                "Q003"
+        );
+    }
+
+    @TestConfiguration
+    static class JwtConverterConfig {
+
+        @Bean
+        JwtAuthenticationConverter jwtAuthenticationConverter() {
+            return new JwtAuthenticationConverter();
+        }
+    }
+}
