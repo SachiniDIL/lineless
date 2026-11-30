@@ -1,0 +1,128 @@
+package com.lineless.queue_service.controller;
+
+import com.lineless.queue_service.config.SecurityConfig;
+import com.lineless.queue_service.entity.QueueEntry;
+import com.lineless.queue_service.enums.QueueEntryStatus;
+import com.lineless.queue_service.security.AuthenticatedUser;
+import com.lineless.queue_service.service.QueueEntryService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(QueueEntryController.class)
+@Import({SecurityConfig.class, AuthenticatedUser.class,
+        QueueEntryControllerTest.JwtConverterConfig.class})
+class QueueEntryControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private QueueEntryService queueEntryService;
+
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
+    @Test
+    void shouldJoinQueueAndReturnCustomerEntryResponse() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        QueueEntry entry = createEntry();
+        when(queueEntryService.joinQueue(sessionId, customerId)).thenReturn(entry);
+
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/entries", sessionId)
+                        .with(jwt().jwt(token -> token.subject(customerId.toString()))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.entryId").value(entry.getId().toString()))
+                .andExpect(jsonPath("$.ticketNumber").value(7))
+                .andExpect(jsonPath("$.ticketCode").value("Q007"))
+                .andExpect(jsonPath("$.status").value("WAITING"))
+                .andExpect(jsonPath("$.joinedAt").value("2026-12-01T09:00:00Z"))
+                .andExpect(jsonPath("$.calledAt").doesNotExist())
+                .andExpect(jsonPath("$.completedAt").doesNotExist())
+                .andExpect(jsonPath("$.customerUserId").doesNotExist());
+
+        verify(queueEntryService).joinQueue(sessionId, customerId);
+    }
+
+    @Test
+    void shouldLeaveQueueAndReturnCustomerEntryResponse() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        UUID entryId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        QueueEntry entry = createEntry();
+        entry.setId(entryId);
+        entry.setStatus(QueueEntryStatus.LEFT);
+        when(queueEntryService.leaveQueue(sessionId, entryId, customerId)).thenReturn(entry);
+
+        mockMvc.perform(post(
+                        "/api/v1/sessions/{sessionId}/entries/{entryId}/leave",
+                        sessionId,
+                        entryId
+                ).with(jwt().jwt(token -> token.subject(customerId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.entryId").value(entryId.toString()))
+                .andExpect(jsonPath("$.ticketNumber").value(7))
+                .andExpect(jsonPath("$.ticketCode").value("Q007"))
+                .andExpect(jsonPath("$.status").value("LEFT"))
+                .andExpect(jsonPath("$.customerUserId").doesNotExist());
+
+        verify(queueEntryService).leaveQueue(sessionId, entryId, customerId);
+    }
+
+    @Test
+    void shouldRejectAnonymousJoinAndLeaveRequests() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        UUID entryId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/entries", sessionId))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post(
+                        "/api/v1/sessions/{sessionId}/entries/{entryId}/leave",
+                        sessionId,
+                        entryId
+                ))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(queueEntryService);
+    }
+
+    private QueueEntry createEntry() {
+        QueueEntry entry = BeanUtils.instantiateClass(QueueEntry.class);
+        entry.setId(UUID.randomUUID());
+        entry.setCustomerUserId(UUID.randomUUID());
+        entry.setTicketNumber(7);
+        entry.setTicketCode("Q007");
+        entry.setStatus(QueueEntryStatus.WAITING);
+        entry.setJoinedAt(Instant.parse("2026-12-01T09:00:00Z"));
+        return entry;
+    }
+
+    @TestConfiguration
+    static class JwtConverterConfig {
+
+        @Bean
+        JwtAuthenticationConverter jwtAuthenticationConverter() {
+            return new JwtAuthenticationConverter();
+        }
+    }
+}
