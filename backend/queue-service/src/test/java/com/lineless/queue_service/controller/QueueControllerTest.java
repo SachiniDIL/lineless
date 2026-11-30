@@ -1,0 +1,225 @@
+package com.lineless.queue_service.controller;
+
+import com.lineless.queue_service.config.SecurityConfig;
+import com.lineless.queue_service.entity.Business;
+import com.lineless.queue_service.entity.Queue;
+import com.lineless.queue_service.security.AuthenticatedUser;
+import com.lineless.queue_service.service.QueueService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(QueueController.class)
+@Import({SecurityConfig.class, AuthenticatedUser.class, QueueControllerTest.JwtConverterConfig.class})
+class QueueControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private QueueService queueService;
+
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
+    @Test
+    void shouldCreateQueueUsingAuthenticatedUserId() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Queue queue = createQueue(businessId, "Main Queue", true);
+        when(queueService.createQueue(
+                eq(businessId), eq(userId), eq("Main Queue"), isNull(), isNull(),
+                eq(25), eq(10), eq(true)
+        )).thenReturn(queue);
+
+        mockMvc.perform(post("/api/v1/businesses/{businessId}/queues", businessId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Main Queue","maxCapacity":25,"averageServiceTimeMinutes":10}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(queue.getId().toString()))
+                .andExpect(jsonPath("$.businessId").value(businessId.toString()))
+                .andExpect(jsonPath("$.name").value("Main Queue"))
+                .andExpect(jsonPath("$.maxCapacity").value(25))
+                .andExpect(jsonPath("$.averageServiceTimeMinutes").value(10))
+                .andExpect(jsonPath("$.isActive").value(true));
+
+        verify(queueService).createQueue(
+                businessId, userId, "Main Queue", null, null, 25, 10, true
+        );
+    }
+
+    @Test
+    void shouldRejectInvalidCreateRequestBeforeCallingService() throws Exception {
+        mockMvc.perform(post("/api/v1/businesses/{businessId}/queues", UUID.randomUUID())
+                        .with(jwt().jwt(token -> token.subject(UUID.randomUUID().toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\" \",\"maxCapacity\":0}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(queueService);
+    }
+
+    @Test
+    void shouldListVisibleQueuesUsingAuthenticatedUserId() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Queue queue = createQueue(businessId, "Public Queue", false);
+        when(queueService.getQueuesVisibleToUser(businessId, userId)).thenReturn(List.of(queue));
+
+        mockMvc.perform(get("/api/v1/businesses/{businessId}/queues", businessId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].businessId").value(businessId.toString()))
+                .andExpect(jsonPath("$[0].isActive").value(false));
+
+        verify(queueService).getQueuesVisibleToUser(businessId, userId);
+    }
+
+    @Test
+    void shouldListActiveQueuesUsingAuthenticatedUserId() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Queue queue = createQueue(businessId, "Active Queue", true);
+        when(queueService.getActiveQueuesByBusiness(businessId, userId)).thenReturn(List.of(queue));
+
+        mockMvc.perform(get("/api/v1/businesses/{businessId}/queues/active", businessId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].name").value("Active Queue"));
+
+        verify(queueService).getActiveQueuesByBusiness(businessId, userId);
+    }
+
+    @Test
+    void shouldUpdateQueueUsingAuthenticatedUserId() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        Queue queue = createQueue(UUID.randomUUID(), "Updated Queue", false);
+        queue.setId(queueId);
+        when(queueService.updateQueue(
+                eq(queueId), eq(userId), eq("Updated Queue"), isNull(), isNull(),
+                eq(30), eq(12), eq(false)
+        )).thenReturn(queue);
+
+        mockMvc.perform(put("/api/v1/queues/{queueId}", queueId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Updated Queue","maxCapacity":30,
+                                 "averageServiceTimeMinutes":12,"isActive":false}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(queueId.toString()))
+                .andExpect(jsonPath("$.isActive").value(false));
+
+        verify(queueService).updateQueue(
+                queueId, userId, "Updated Queue", null, null, 30, 12, false
+        );
+    }
+
+    @Test
+    void shouldActivateAndDeactivateQueueWithNoContentResponses() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/v1/queues/{queueId}/activate", queueId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post("/api/v1/queues/{queueId}/deactivate", queueId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                .andExpect(status().isNoContent());
+
+        verify(queueService).activateQueue(queueId, userId);
+        verify(queueService).deactivateQueue(queueId, userId);
+    }
+
+    @Test
+    void shouldDeleteQueueWithNoContentResponseUsingAuthenticatedUserId() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+
+        mockMvc.perform(delete("/api/v1/queues/{queueId}", queueId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                .andExpect(status().isNoContent());
+
+        verify(queueService).deleteQueue(queueId, userId);
+    }
+
+    @Test
+    void shouldRequireAuthenticationForQueueEndpoints() throws Exception {
+        mockMvc.perform(get("/api/v1/businesses/{businessId}/queues", UUID.randomUUID()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/api/v1/queues/{queueId}", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private Queue createQueue(UUID businessId, String name, boolean isActive) {
+        Business business = BeanUtils.instantiateClass(Business.class);
+        business.setId(businessId);
+        business.setOwnerUserId(UUID.randomUUID());
+        business.setName("Business");
+        business.setTimezone("Asia/Colombo");
+
+        Queue queue = BeanUtils.instantiateClass(Queue.class);
+        queue.setId(UUID.randomUUID());
+        queue.setBusiness(business);
+        queue.setName(name);
+        queue.setDescription("Queue description");
+        queue.setTicketPrefix("Q");
+        queue.setMaxCapacity(25);
+        queue.setAverageServiceTimeMinutes(10);
+        queue.setActive(isActive);
+        queue.setCreatedAt(Instant.parse("2026-01-01T00:00:00Z"));
+        queue.setUpdatedAt(Instant.parse("2026-01-02T00:00:00Z"));
+        return queue;
+    }
+
+    @TestConfiguration
+    static class JwtConverterConfig {
+
+        @Bean
+        JwtAuthenticationConverter jwtAuthenticationConverter() {
+            return new JwtAuthenticationConverter();
+        }
+    }
+}
