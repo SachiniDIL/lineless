@@ -2,13 +2,7 @@ package com.lineless.queue_service.service;
 
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.entity.Queue;
-import com.lineless.queue_service.exception.BusinessAccessDeniedException;
-import com.lineless.queue_service.exception.BusinessNotFoundException;
-import com.lineless.queue_service.exception.DuplicateQueueNameException;
-import com.lineless.queue_service.exception.QueueAccessDeniedException;
-import com.lineless.queue_service.exception.QueueInUseException;
-import com.lineless.queue_service.exception.QueueNotFoundException;
-import com.lineless.queue_service.exception.QueueValidationException;
+import com.lineless.queue_service.exception.*;
 import com.lineless.queue_service.repository.BusinessRepository;
 import com.lineless.queue_service.repository.QueueRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
@@ -26,9 +20,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class QueueServiceTest {
