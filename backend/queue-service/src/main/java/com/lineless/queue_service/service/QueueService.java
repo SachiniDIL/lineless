@@ -120,8 +120,7 @@ public class QueueService {
         Business business = businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
 
-        if (!business.isPublic()
-                && (userId == null || !business.getOwnerUserId().equals(userId))) {
+        if (!BusinessVisibility.isVisibleTo(business, userId)) {
             throw new BusinessNotFoundException(businessId);
         }
 

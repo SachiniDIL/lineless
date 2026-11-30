@@ -24,5 +24,21 @@ public interface QueueSessionRepository extends JpaRepository<QueueSession, UUID
 
     List<QueueSession> findByQueueIdOrderBySessionDateAsc(UUID queueId);
 
+    List<QueueSession> findByQueueIdAndSessionDateGreaterThanEqualOrderBySessionDateAsc(
+            UUID queueId,
+            LocalDate fromDate
+    );
+
+    List<QueueSession> findByQueueIdAndSessionDateLessThanEqualOrderBySessionDateAsc(
+            UUID queueId,
+            LocalDate toDate
+    );
+
+    List<QueueSession> findByQueueIdAndSessionDateBetweenOrderBySessionDateAsc(
+            UUID queueId,
+            LocalDate fromDate,
+            LocalDate toDate
+    );
+
     boolean existsByQueueId(UUID queueId);
 }

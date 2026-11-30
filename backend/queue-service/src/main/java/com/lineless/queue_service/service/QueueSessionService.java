@@ -1,5 +1,6 @@
 package com.lineless.queue_service.service;
 
+import com.lineless.queue_service.dto.responses.QueueSessionDiscoveryResponse;
 import com.lineless.queue_service.entity.OutboxEvent;
 import com.lineless.queue_service.entity.Queue;
 import com.lineless.queue_service.entity.QueueEntry;
@@ -31,7 +32,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.zone.ZoneRulesException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -49,6 +52,92 @@ public class QueueSessionService {
     private final QueueOperationRepository queueOperationRepository;
     private final SessionOperationRepository sessionOperationRepository;
     private final OutboxEventRepository outboxEventRepository;
+
+    @Transactional(readOnly = true)
+    public List<QueueSessionDiscoveryResponse> getSessionsVisibleToUser(
+            UUID queueId,
+            UUID userId,
+            LocalDate fromDate,
+            LocalDate toDate
+    ) {
+        requireId(queueId, "queue ID");
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new QueueValidationException("fromDate must be on or before toDate");
+        }
+
+        Queue queue = queueRepository.findById(queueId)
+                .orElseThrow(() -> new QueueNotFoundException(queueId));
+        if (!queue.isActive() || !BusinessVisibility.isVisibleTo(queue.getBusiness(), userId)) {
+            throw new QueueNotFoundException(queueId);
+        }
+
+        List<QueueSession> sessions = findSessions(queueId, fromDate, toDate);
+        if (sessions.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> sessionIds = sessions.stream().map(QueueSession::getId).toList();
+        Map<UUID, Long> occupiedPlacesBySession = new HashMap<>();
+        queueEntryRepository.findOccupiedPlacesBySessionIdsAndStatusIn(
+                sessionIds,
+                ACTIVE_ENTRY_STATUSES
+        ).forEach(result -> occupiedPlacesBySession.put(
+                result.getSessionId(),
+                result.getOccupiedPlaces()
+        ));
+
+        return sessions.stream()
+                .map(session -> toDiscoveryResponse(
+                        session,
+                        occupiedPlacesBySession.getOrDefault(session.getId(), 0L)
+                ))
+                .toList();
+    }
+
+    private List<QueueSession> findSessions(
+            UUID queueId,
+            LocalDate fromDate,
+            LocalDate toDate
+    ) {
+        if (fromDate != null && toDate != null) {
+            return queueSessionRepository.findByQueueIdAndSessionDateBetweenOrderBySessionDateAsc(
+                    queueId,
+                    fromDate,
+                    toDate
+            );
+        }
+        if (fromDate != null) {
+            return queueSessionRepository
+                    .findByQueueIdAndSessionDateGreaterThanEqualOrderBySessionDateAsc(
+                            queueId,
+                            fromDate
+                    );
+        }
+        if (toDate != null) {
+            return queueSessionRepository
+                    .findByQueueIdAndSessionDateLessThanEqualOrderBySessionDateAsc(
+                            queueId,
+                            toDate
+                    );
+        }
+        return queueSessionRepository.findByQueueIdOrderBySessionDateAsc(queueId);
+    }
+
+    private QueueSessionDiscoveryResponse toDiscoveryResponse(
+            QueueSession session,
+            long occupiedPlaces
+    ) {
+        return new QueueSessionDiscoveryResponse(
+                session.getId(),
+                session.getQueue().getId(),
+                session.getSessionDate(),
+                session.getStatus(),
+                session.getScheduledStartAt(),
+                session.getCapacity(),
+                occupiedPlaces,
+                (int) Math.max(0L, session.getCapacity() - occupiedPlaces)
+        );
+    }
 
     @Transactional
     public QueueSession openSession(

@@ -3,6 +3,7 @@ package com.lineless.queue_service.controller;
 import com.lineless.queue_service.config.SecurityConfig;
 import com.lineless.queue_service.dto.responses.MyQueueEntryResponse;
 import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
+import com.lineless.queue_service.dto.responses.QueueSessionDiscoveryResponse;
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.entity.Queue;
 import com.lineless.queue_service.entity.QueueSession;
@@ -205,6 +206,56 @@ class QueueSessionControllerTest {
                 .andExpect(jsonPath("$[0].status").value("WAITING"));
 
         verify(queueEntryService).getMyQueueEntries(sessionId, customerId);
+    }
+
+    @Test
+    void shouldAllowAnonymousSessionDiscoveryAndReturnCapacitySummary() throws Exception {
+        UUID queueId = UUID.randomUUID();
+        LocalDate fromDate = LocalDate.of(2026, 12, 1);
+        LocalDate toDate = LocalDate.of(2026, 12, 31);
+        QueueSessionDiscoveryResponse response = new QueueSessionDiscoveryResponse(
+                UUID.randomUUID(), queueId, fromDate, QueueSessionStatus.CLOSED,
+                Instant.parse("2026-12-01T10:00:00Z"), 10, 4, 6
+        );
+        when(queueSessionService.getSessionsVisibleToUser(queueId, null, fromDate, toDate))
+                .thenReturn(List.of(response));
+
+        mockMvc.perform(get("/api/v1/queues/{queueId}/sessions", queueId)
+                        .param("fromDate", "2026-12-01")
+                        .param("toDate", "2026-12-31"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].sessionId").value(response.sessionId().toString()))
+                .andExpect(jsonPath("$[0].queueId").value(queueId.toString()))
+                .andExpect(jsonPath("$[0].status").value("CLOSED"))
+                .andExpect(jsonPath("$[0].occupiedPlaces").value(4))
+                .andExpect(jsonPath("$[0].availablePlaces").value(6));
+
+        verify(queueSessionService).getSessionsVisibleToUser(queueId, null, fromDate, toDate);
+    }
+
+    @Test
+    void shouldUseAuthenticatedIdentityForSessionDiscovery() throws Exception {
+        UUID queueId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(queueSessionService.getSessionsVisibleToUser(queueId, userId, null, null))
+                .thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/queues/{queueId}/sessions", queueId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+
+        verify(queueSessionService).getSessionsVisibleToUser(queueId, userId, null, null);
+    }
+
+    @Test
+    void shouldRejectInvalidSessionDiscoveryDateParameter() throws Exception {
+        mockMvc.perform(get("/api/v1/queues/{queueId}/sessions", UUID.randomUUID())
+                        .param("fromDate", "not-a-date"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(queueSessionService, queueEntryService);
     }
 
     @Test

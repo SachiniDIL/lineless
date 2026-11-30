@@ -1,24 +1,15 @@
 package com.lineless.queue_service.service;
 
-import com.lineless.queue_service.entity.Business;
-import com.lineless.queue_service.entity.OutboxEvent;
-import com.lineless.queue_service.entity.Queue;
-import com.lineless.queue_service.entity.QueueEntry;
-import com.lineless.queue_service.entity.QueueOperation;
-import com.lineless.queue_service.entity.QueueSession;
-import com.lineless.queue_service.entity.SessionOperation;
+import com.lineless.queue_service.dto.responses.QueueSessionDiscoveryResponse;
+import com.lineless.queue_service.entity.*;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
 import com.lineless.queue_service.enums.SessionOperationType;
 import com.lineless.queue_service.exception.BusinessAccessDeniedException;
+import com.lineless.queue_service.exception.QueueNotFoundException;
 import com.lineless.queue_service.exception.QueueValidationException;
-import com.lineless.queue_service.repository.OutboxEventRepository;
-import com.lineless.queue_service.repository.QueueEntryRepository;
-import com.lineless.queue_service.repository.QueueOperationRepository;
-import com.lineless.queue_service.repository.QueueRepository;
-import com.lineless.queue_service.repository.QueueSessionRepository;
-import com.lineless.queue_service.repository.SessionOperationRepository;
+import com.lineless.queue_service.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,11 +27,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class QueueSessionServiceTest {
@@ -408,10 +395,10 @@ class QueueSessionServiceTest {
                             .containsOnly(ownerId);
                     assertThat(operations)
                             .allSatisfy(operation -> assertThat(
-                                            operation.getDetails()
-                                                    .get("cancellationReason")
-                                                    .asText()
-                                    )
+                                    operation.getDetails()
+                                            .get("cancellationReason")
+                                            .asText()
+                            )
                                     .isEqualTo("Unexpected closure"));
                     return true;
                 })
@@ -474,6 +461,137 @@ class QueueSessionServiceTest {
         )).isInstanceOf(BusinessAccessDeniedException.class);
 
         verifyNoInteractions(sessionOperationRepository, outboxEventRepository);
+    }
+
+    @Test
+    void shouldDiscoverPublicQueueSessionsForAnonymousUsersWithGroupedOccupancy() {
+        UUID ownerId = UUID.randomUUID();
+        Queue queue = createQueue(ownerId);
+        List<QueueSession> sessions = List.of(
+                createSession(queue, QueueSessionStatus.OPEN),
+                createSession(queue, QueueSessionStatus.PAUSED),
+                createSession(queue, QueueSessionStatus.CLOSED),
+                createSession(queue, QueueSessionStatus.CANCELLED)
+        );
+        sessions.get(0).setCapacity(10);
+        sessions.get(1).setCapacity(5);
+        when(queueRepository.findById(queue.getId())).thenReturn(Optional.of(queue));
+        when(queueSessionRepository.findByQueueIdOrderBySessionDateAsc(queue.getId()))
+                .thenReturn(sessions);
+        List<QueueEntryRepository.SessionOccupiedPlaces> groupedCounts = List.of(
+                occupiedPlaces(sessions.get(0).getId(), 3L),
+                occupiedPlaces(sessions.get(1).getId(), 5L)
+        );
+        when(queueEntryRepository.findOccupiedPlacesBySessionIdsAndStatusIn(
+                sessions.stream().map(QueueSession::getId).toList(),
+                List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
+        )).thenReturn(groupedCounts);
+
+        List<QueueSessionDiscoveryResponse> result = queueSessionService
+                .getSessionsVisibleToUser(queue.getId(), null, null, null);
+
+        assertThat(result).extracting(QueueSessionDiscoveryResponse::status)
+                .containsExactly(QueueSessionStatus.OPEN, QueueSessionStatus.PAUSED,
+                        QueueSessionStatus.CLOSED, QueueSessionStatus.CANCELLED);
+        assertThat(result).extracting(QueueSessionDiscoveryResponse::occupiedPlaces)
+                .containsExactly(3L, 5L, 0L, 0L);
+        assertThat(result).extracting(QueueSessionDiscoveryResponse::availablePlaces)
+                .containsExactly(7, 0, 50, 50);
+        assertThat(result.get(0).queueId()).isEqualTo(queue.getId());
+        verify(queueEntryRepository).findOccupiedPlacesBySessionIdsAndStatusIn(
+                sessions.stream().map(QueueSession::getId).toList(),
+                List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
+        );
+        verify(queueEntryRepository, org.mockito.Mockito.times(1))
+                .findOccupiedPlacesBySessionIdsAndStatusIn(any(), any());
+        verify(queueEntryRepository, never()).countBySessionIdAndStatusIn(any(), any());
+    }
+
+    @Test
+    void shouldAllowOwnerToDiscoverPrivateQueueSessionsAndFilterDates() {
+        UUID ownerId = UUID.randomUUID();
+        Queue queue = createQueue(ownerId);
+        queue.getBusiness().setPublic(false);
+        LocalDate fromDate = SESSION_DATE.plusDays(1);
+        LocalDate toDate = SESSION_DATE.plusDays(3);
+        QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
+        when(queueRepository.findById(queue.getId())).thenReturn(Optional.of(queue));
+        when(queueSessionRepository.findByQueueIdAndSessionDateBetweenOrderBySessionDateAsc(
+                queue.getId(), fromDate, toDate
+        )).thenReturn(List.of(session));
+        when(queueEntryRepository.findOccupiedPlacesBySessionIdsAndStatusIn(any(), any()))
+                .thenReturn(List.of());
+
+        List<QueueSessionDiscoveryResponse> result = queueSessionService
+                .getSessionsVisibleToUser(queue.getId(), ownerId, fromDate, toDate);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst().occupiedPlaces()).isZero();
+        assertThat(result.getFirst().availablePlaces()).isEqualTo(session.getCapacity());
+        verify(queueSessionRepository).findByQueueIdAndSessionDateBetweenOrderBySessionDateAsc(
+                queue.getId(), fromDate, toDate
+        );
+    }
+
+    @Test
+    void shouldHidePrivateAndInactiveQueuesFromDiscovery() {
+        UUID ownerId = UUID.randomUUID();
+        Queue privateQueue = createQueue(ownerId);
+        privateQueue.getBusiness().setPublic(false);
+        when(queueRepository.findById(privateQueue.getId())).thenReturn(Optional.of(privateQueue));
+
+        assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
+                privateQueue.getId(), null, null, null
+        )).isInstanceOf(QueueNotFoundException.class);
+        assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
+                privateQueue.getId(), UUID.randomUUID(), null, null
+        )).isInstanceOf(QueueNotFoundException.class);
+        assertThat(queueSessionService.getSessionsVisibleToUser(
+                privateQueue.getId(), ownerId, null, null
+        )).isEmpty();
+
+        Queue inactiveQueue = createQueue(ownerId);
+        inactiveQueue.setActive(false);
+        when(queueRepository.findById(inactiveQueue.getId())).thenReturn(Optional.of(inactiveQueue));
+        assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
+                inactiveQueue.getId(), ownerId, null, null
+        )).isInstanceOf(QueueNotFoundException.class);
+        verifyNoInteractions(queueEntryRepository);
+    }
+
+    @Test
+    void shouldReturnEmptyForQueueWithoutSessionsAndRejectInvalidDateRange() {
+        Queue queue = createQueue(UUID.randomUUID());
+        when(queueRepository.findById(queue.getId())).thenReturn(Optional.of(queue));
+        when(queueSessionRepository.findByQueueIdOrderBySessionDateAsc(queue.getId()))
+                .thenReturn(List.of());
+
+        assertThat(queueSessionService.getSessionsVisibleToUser(
+                queue.getId(), null, null, null
+        )).isEmpty();
+        verifyNoInteractions(queueEntryRepository);
+        assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
+                queue.getId(), null, SESSION_DATE.plusDays(2), SESSION_DATE.plusDays(1)
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessageContaining("on or before");
+    }
+
+    @Test
+    void shouldReturnNotFoundWhenQueueDoesNotExist() {
+        UUID queueId = UUID.randomUUID();
+        when(queueRepository.findById(queueId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
+                queueId, null, null, null
+        )).isInstanceOf(QueueNotFoundException.class);
+    }
+
+    private QueueEntryRepository.SessionOccupiedPlaces occupiedPlaces(UUID sessionId, long count) {
+        QueueEntryRepository.SessionOccupiedPlaces result = org.mockito.Mockito
+                .mock(QueueEntryRepository.SessionOccupiedPlaces.class);
+        when(result.getSessionId()).thenReturn(sessionId);
+        when(result.getOccupiedPlaces()).thenReturn(count);
+        return result;
     }
 
     private Queue createQueue(UUID ownerId) {

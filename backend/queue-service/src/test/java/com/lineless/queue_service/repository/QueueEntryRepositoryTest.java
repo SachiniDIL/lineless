@@ -84,6 +84,30 @@ class QueueEntryRepositoryTest extends AbstractRepositoryTest {
         assertThat(firstWaitingEntry.getId()).isEqualTo(earliestWaitingEntry.getId());
     }
 
+    @Test
+    void shouldGroupOccupiedEntryCountsBySession() {
+        Business business = createBusiness();
+        Queue queue = createQueue(business);
+        QueueSession firstSession = createSession(queue);
+        QueueSession secondSession = createSession(queue, LocalDate.now().plusDays(1));
+        createEntry(firstSession, UUID.randomUUID(), 1, QueueEntryStatus.WAITING);
+        createEntry(firstSession, UUID.randomUUID(), 2, QueueEntryStatus.CALLED);
+        createEntry(firstSession, UUID.randomUUID(), 3, QueueEntryStatus.COMPLETED);
+        createEntry(secondSession, UUID.randomUUID(), 1, QueueEntryStatus.WAITING);
+
+        List<QueueEntryRepository.SessionOccupiedPlaces> counts = queueEntryRepository
+                .findOccupiedPlacesBySessionIdsAndStatusIn(
+                        List.of(firstSession.getId(), secondSession.getId()),
+                        List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
+                );
+
+        assertThat(counts).hasSize(2);
+        assertThat(counts).extracting(QueueEntryRepository.SessionOccupiedPlaces::getSessionId)
+                .containsExactlyInAnyOrder(firstSession.getId(), secondSession.getId());
+        assertThat(counts).extracting(QueueEntryRepository.SessionOccupiedPlaces::getOccupiedPlaces)
+                .containsExactlyInAnyOrder(2L, 1L);
+    }
+
     private Business createBusiness() {
         Business business = BeanUtils.instantiateClass(Business.class);
 
@@ -106,8 +130,11 @@ class QueueEntryRepositoryTest extends AbstractRepositoryTest {
     }
 
     private QueueSession createSession(Queue queue) {
+        return createSession(queue, LocalDate.now());
+    }
+
+    private QueueSession createSession(Queue queue, LocalDate sessionDate) {
         QueueSession session = BeanUtils.instantiateClass(QueueSession.class);
-        LocalDate sessionDate = LocalDate.now();
 
         session.setQueue(queue);
         session.setSessionDate(sessionDate);

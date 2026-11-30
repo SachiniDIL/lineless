@@ -29,6 +29,8 @@ public class SecurityConfig {
                         .authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/businesses/*/queues")
                         .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/queues/*/sessions")
+                        .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/sessions/*/entries/mine")
                         .authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/sessions/*/summary")

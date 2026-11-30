@@ -24,7 +24,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -435,8 +434,7 @@ public class QueueEntryService {
         QueueSession session = queueSessionRepository.findById(sessionId)
                 .orElseThrow(() -> sessionNotFound(sessionId));
         Business business = session.getQueue().getBusiness();
-        if (!business.isPublic()
-                && !Objects.equals(business.getOwnerUserId(), userId)) {
+        if (!BusinessVisibility.isVisibleTo(business, userId)) {
             throw sessionNotFound(sessionId);
         }
 
