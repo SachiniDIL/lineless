@@ -80,6 +80,7 @@ public class BusinessController {
         Business business = businessService.updateBusiness(
                 businessId,
                 authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities(),
                 request.getName(),
                 request.getDescription(),
                 request.getCategory(),
@@ -93,7 +94,11 @@ public class BusinessController {
 
     @DeleteMapping("/{businessId}")
     public ResponseEntity<Void> deleteBusiness(@PathVariable UUID businessId) {
-        businessService.deleteBusiness(businessId, authenticatedUser.getUserId());
+        businessService.deleteBusiness(
+                businessId,
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
+        );
         return ResponseEntity.noContent().build();
     }
 

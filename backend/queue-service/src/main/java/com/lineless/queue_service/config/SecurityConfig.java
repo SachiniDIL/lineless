@@ -25,6 +25,7 @@ public class SecurityConfig {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.POST, "/api/v1/businesses").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/businesses/*").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/businesses/mine")
                         .authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/businesses/*/queues")

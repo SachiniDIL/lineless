@@ -5,7 +5,11 @@ import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.exception.BusinessInUseException;
 import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.exception.BusinessValidationException;
+import com.lineless.queue_service.exception.QueueValidationCategory;
+import com.lineless.queue_service.exception.QueueValidationException;
+import com.lineless.queue_service.repository.BusinessAdminAssignmentRepository;
 import com.lineless.queue_service.repository.BusinessRepository;
+import com.lineless.queue_service.repository.QueueAdminAssignmentRepository;
 import com.lineless.queue_service.repository.QueueRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,7 +17,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,11 +41,24 @@ class BusinessServiceTest {
     @Mock
     private QueueRepository queueRepository;
 
+    @Mock
+    private BusinessAdminAssignmentRepository businessAdminAssignmentRepository;
+
+    @Mock
+    private QueueAdminAssignmentRepository queueAdminAssignmentRepository;
+
     private BusinessService businessService;
 
     @BeforeEach
     void setUp() {
-        businessService = new BusinessService(businessRepository, queueRepository);
+        businessService = new BusinessService(
+                businessRepository,
+                queueRepository,
+                new AdministratorAuthorizationService(
+                        businessAdminAssignmentRepository,
+                        queueAdminAssignmentRepository
+                )
+        );
     }
 
     @Test
@@ -103,19 +123,22 @@ class BusinessServiceTest {
     }
 
     @Test
-    void shouldUpdateOwnedBusiness() {
+    void shouldUpdateBusinessForAssignedBusinessAdmin() {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, "Old Name");
 
         when(businessRepository.findById(businessId))
                 .thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(ownerId, businessId))
+                .thenReturn(true);
         when(businessRepository.save(any(Business.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Business updated = businessService.updateBusiness(
                 businessId,
                 ownerId,
+                authorities("ROLE_BUSINESS_ADMIN"),
                 "New Name",
                 "New Description",
                 "FOOD",
@@ -132,9 +155,8 @@ class BusinessServiceTest {
     }
 
     @Test
-    void shouldRejectUpdateByAnotherOwner() {
+    void shouldRejectUpdateByCreatorWithoutBusinessAdminAssignment() {
         UUID ownerId = UUID.randomUUID();
-        UUID otherOwnerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, "Business");
 
@@ -144,7 +166,8 @@ class BusinessServiceTest {
         assertThatThrownBy(() ->
                 businessService.updateBusiness(
                         businessId,
-                        otherOwnerId,
+                        ownerId,
+                        authorities("ROLE_BUSINESS_ADMIN"),
                         "Changed",
                         null,
                         null,
@@ -154,6 +177,67 @@ class BusinessServiceTest {
                         null
                 ))
                 .isInstanceOf(BusinessAccessDeniedException.class);
+
+        verify(businessRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectUpdateWhenBusinessAdminRoleIsMissingDespiteActiveAssignment() {
+        UUID userId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), "Business");
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        org.mockito.Mockito.lenient()
+                .when(businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> businessService.updateBusiness(
+                businessId,
+                userId,
+                authorities("ROLE_USER"),
+                "Changed", null, null, null, null, null, null
+        )).isInstanceOf(BusinessAccessDeniedException.class);
+
+        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
+        verify(businessRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectPlatformAdminUpdateWithoutBusinessAdminAssignment() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(adminId, "Created Business");
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        org.mockito.Mockito.lenient()
+                .when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> businessService.updateBusiness(
+                businessId,
+                adminId,
+                authorities("ROLE_ADMIN"),
+                "Changed", null, null, null, null, null, null
+        )).isInstanceOf(BusinessAccessDeniedException.class);
+
+        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
+        verify(businessRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectUpdateWhenBusinessAdminAssignmentIsRevoked() {
+        UUID userId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), "Business");
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> businessService.updateBusiness(
+                businessId,
+                userId,
+                authorities("ROLE_BUSINESS_ADMIN"),
+                "Changed", null, null, null, null, null, null
+        )).isInstanceOf(BusinessAccessDeniedException.class);
 
         verify(businessRepository, never()).save(any());
     }
@@ -250,27 +334,44 @@ class BusinessServiceTest {
     }
 
     @Test
-    void shouldRejectDeletionByAnotherOwner() {
+    void shouldRejectBusinessAdminDeletionEvenWithActiveAssignment() {
         UUID ownerId = UUID.randomUUID();
-        UUID otherOwnerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, "Business");
-
-        when(businessRepository.findById(businessId))
-                .thenReturn(Optional.of(business));
+        org.mockito.Mockito.lenient()
+                .when(businessAdminAssignmentRepository.existsActiveAssignment(ownerId, businessId))
+                .thenReturn(true);
 
         assertThatThrownBy(() ->
-                businessService.deleteBusiness(businessId, otherOwnerId))
-                .isInstanceOf(BusinessAccessDeniedException.class);
+                businessService.deleteBusiness(
+                        businessId, ownerId, authorities("ROLE_BUSINESS_ADMIN")
+                ))
+                .isInstanceOf(QueueValidationException.class)
+                .extracting("category")
+                .isEqualTo(QueueValidationCategory.FORBIDDEN);
 
+        verifyNoBusinessOrQueueLookup();
+        verify(businessRepository, never()).delete(any());
+    }
+
+    @Test
+    void shouldNotAllowCreatorToDeleteBusinessWithoutPlatformAdminRole() {
+        UUID creatorId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> businessService.deleteBusiness(
+                businessId, creatorId, authorities("ROLE_USER")
+        )).isInstanceOf(QueueValidationException.class);
+
+        verifyNoBusinessOrQueueLookup();
         verify(businessRepository, never()).delete(any());
     }
 
     @Test
     void shouldRejectDeletionWhenBusinessHasQueues() {
-        UUID ownerId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, "Business");
+        Business business = createBusiness(UUID.randomUUID(), "Business");
         business.setId(businessId);
 
         when(businessRepository.findById(businessId))
@@ -279,17 +380,19 @@ class BusinessServiceTest {
                 .thenReturn(true);
 
         assertThatThrownBy(() ->
-                businessService.deleteBusiness(businessId, ownerId))
+                businessService.deleteBusiness(
+                        businessId, adminId, authorities("ROLE_ADMIN")
+                ))
                 .isInstanceOf(BusinessInUseException.class);
 
         verify(businessRepository, never()).delete(any());
     }
 
     @Test
-    void shouldSuccessfullyDeleteOwnedBusinessWithoutQueues() {
-        UUID ownerId = UUID.randomUUID();
+    void shouldAllowPlatformAdminToDeleteBusinessCreatedByAnotherUser() {
+        UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, "Business");
+        Business business = createBusiness(UUID.randomUUID(), "Business");
         business.setId(businessId);
 
         when(businessRepository.findById(businessId))
@@ -297,9 +400,21 @@ class BusinessServiceTest {
         when(queueRepository.existsByBusinessId(businessId))
                 .thenReturn(false);
 
-        businessService.deleteBusiness(businessId, ownerId);
+        businessService.deleteBusiness(businessId, adminId, authorities("ROLE_ADMIN"));
 
         verify(businessRepository).delete(business);
+    }
+
+    private void verifyNoBusinessOrQueueLookup() {
+        verify(businessRepository, never()).findById(any());
+        verify(queueRepository, never()).existsByBusinessId(any());
+    }
+
+    private Collection<GrantedAuthority> authorities(String... roles) {
+        return java.util.Arrays.stream(roles)
+                .map(SimpleGrantedAuthority::new)
+                .map(authority -> (GrantedAuthority) authority)
+                .toList();
     }
 
     private Business createBusiness(UUID ownerId, String name) {

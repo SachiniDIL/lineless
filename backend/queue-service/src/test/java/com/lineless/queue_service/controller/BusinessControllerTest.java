@@ -170,20 +170,24 @@ class BusinessControllerTest {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, "Updated Cafe", true);
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
         when(businessService.updateBusiness(
-                eq(businessId), eq(ownerId), eq("Updated Cafe"), isNull(), isNull(),
+                eq(businessId), eq(ownerId), eq(List.of(businessAdmin)),
+                eq("Updated Cafe"), isNull(), isNull(),
                 isNull(), isNull(), isNull(), eq(true)
         )).thenReturn(business);
 
         mockMvc.perform(put("/api/v1/businesses/{businessId}", businessId)
-                        .with(jwt().jwt(token -> token.subject(ownerId.toString())))
+                        .with(jwt().jwt(token -> token.subject(ownerId.toString()))
+                                .authorities(businessAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Updated Cafe\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Updated Cafe"));
 
         verify(businessService).updateBusiness(
-                businessId, ownerId, "Updated Cafe", null, null, null, null, null, true
+                businessId, ownerId, List.of(businessAdmin),
+                "Updated Cafe", null, null, null, null, null, true
         );
     }
 
@@ -191,12 +195,32 @@ class BusinessControllerTest {
     void shouldDeleteBusinessUsingAuthenticatedOwnerId() throws Exception {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
+        SimpleGrantedAuthority platformAdmin = new SimpleGrantedAuthority("ROLE_ADMIN");
 
         mockMvc.perform(delete("/api/v1/businesses/{businessId}", businessId)
-                        .with(jwt().jwt(token -> token.subject(ownerId.toString()))))
+                        .with(jwt().jwt(token -> token.subject(ownerId.toString()))
+                                .authorities(platformAdmin)))
                 .andExpect(status().isNoContent());
 
-        verify(businessService).deleteBusiness(businessId, ownerId);
+        verify(businessService).deleteBusiness(businessId, ownerId, List.of(platformAdmin));
+    }
+
+    @Test
+    void shouldRejectBusinessAdminFromDeletingBusiness() throws Exception {
+        mockMvc.perform(delete("/api/v1/businesses/{businessId}", UUID.randomUUID())
+                        .with(jwt().jwt(token -> token.subject(UUID.randomUUID().toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN"))))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(businessService);
+    }
+
+    @Test
+    void shouldRejectUnauthenticatedBusinessDeletion() throws Exception {
+        mockMvc.perform(delete("/api/v1/businesses/{businessId}", UUID.randomUUID()))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(businessService);
     }
 
     private Business createBusiness(UUID ownerId, String name, boolean isPublic) {

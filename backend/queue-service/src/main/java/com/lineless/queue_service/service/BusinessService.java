@@ -1,7 +1,6 @@
 package com.lineless.queue_service.service;
 
 import com.lineless.queue_service.entity.Business;
-import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.exception.BusinessInUseException;
 import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.exception.BusinessValidationException;
@@ -9,11 +8,13 @@ import com.lineless.queue_service.repository.BusinessRepository;
 import com.lineless.queue_service.repository.QueueRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.ZoneId;
 import java.time.zone.ZoneRulesException;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,6 +24,7 @@ public class BusinessService {
 
     private final BusinessRepository businessRepository;
     private final QueueRepository queueRepository;
+    private final AdministratorAuthorizationService administratorAuthorizationService;
 
     @Transactional
     public Business createBusiness(
@@ -58,7 +60,8 @@ public class BusinessService {
     @Transactional
     public Business updateBusiness(
             UUID businessId,
-            UUID actingOwnerUserId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities,
             String name,
             String description,
             String category,
@@ -67,12 +70,18 @@ public class BusinessService {
             String timezone,
             Boolean isPublic
     ) {
-        validateOwner(actingOwnerUserId);
+        validateOwner(actingUserId);
         validateName(name);
         validateOptionalText(category, "category", 100);
         validateOptionalText(phone, "phone", 50);
 
-        Business business = findOwnedBusiness(businessId, actingOwnerUserId);
+        Business business = businessRepository.findById(requireId(businessId, "business ID"))
+                .orElseThrow(() -> new BusinessNotFoundException(businessId));
+        administratorAuthorizationService.requireBusinessManagement(
+                actingUserId,
+                authorities,
+                businessId
+        );
 
         business.setName(name.trim());
         business.setDescription(normalizeOptional(description));
@@ -116,27 +125,22 @@ public class BusinessService {
     }
 
     @Transactional
-    public void deleteBusiness(UUID businessId, UUID actingOwnerUserId) {
-        validateOwner(actingOwnerUserId);
+    public void deleteBusiness(
+            UUID businessId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        validateOwner(actingUserId);
+        administratorAuthorizationService.requirePlatformAdmin(authorities);
 
-        Business business = findOwnedBusiness(businessId, actingOwnerUserId);
+        Business business = businessRepository.findById(requireId(businessId, "business ID"))
+                .orElseThrow(() -> new BusinessNotFoundException(businessId));
 
         if (queueRepository.existsByBusinessId(business.getId())) {
             throw new BusinessInUseException(business.getId());
         }
 
         businessRepository.delete(business);
-    }
-
-    private Business findOwnedBusiness(UUID businessId, UUID ownerUserId) {
-        Business business = businessRepository.findById(requireId(businessId, "business ID"))
-                .orElseThrow(() -> new BusinessNotFoundException(businessId));
-
-        if (!business.getCreatedByUserId().equals(ownerUserId)) {
-            throw new BusinessAccessDeniedException(businessId);
-        }
-
-        return business;
     }
 
     private void validateOwner(UUID ownerUserId) {
