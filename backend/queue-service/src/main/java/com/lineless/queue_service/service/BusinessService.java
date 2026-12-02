@@ -1,10 +1,13 @@
 package com.lineless.queue_service.service;
 
 import com.lineless.queue_service.entity.Business;
+import com.lineless.queue_service.entity.BusinessAdminAssignment;
+import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.exception.BusinessInUseException;
 import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.exception.BusinessValidationException;
 import com.lineless.queue_service.repository.BusinessRepository;
+import com.lineless.queue_service.repository.BusinessAdminAssignmentRepository;
 import com.lineless.queue_service.repository.QueueRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
@@ -24,6 +27,7 @@ public class BusinessService {
 
     private final BusinessRepository businessRepository;
     private final QueueRepository queueRepository;
+    private final BusinessAdminAssignmentRepository businessAdminAssignmentRepository;
     private final AdministratorAuthorizationService administratorAuthorizationService;
 
     @Transactional
@@ -114,9 +118,22 @@ public class BusinessService {
     }
 
     @Transactional(readOnly = true)
-    public List<Business> getBusinessesByOwner(UUID ownerUserId) {
-        validateOwner(ownerUserId);
-        return businessRepository.findByCreatedByUserId(ownerUserId);
+    public List<Business> getBusinessesByOwner(
+            UUID userId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        validateOwner(userId);
+        administratorAuthorizationService.requireBusinessAdminRole(authorities);
+
+        List<BusinessAdminAssignment> assignments = businessAdminAssignmentRepository
+                .findByAdminUserIdAndRevokedAtIsNull(userId);
+        if (assignments.isEmpty()) {
+            throw new BusinessAccessDeniedException();
+        }
+
+        return assignments.stream()
+                .map(BusinessAdminAssignment::getBusiness)
+                .toList();
     }
 
     @Transactional(readOnly = true)

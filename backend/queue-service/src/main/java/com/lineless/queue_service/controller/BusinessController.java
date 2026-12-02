@@ -58,7 +58,10 @@ public class BusinessController {
 
     @GetMapping("/mine")
     public List<BusinessResponse> getMyBusinesses() {
-        return businessService.getBusinessesByOwner(authenticatedUser.getUserId()).stream()
+        return businessService.getBusinessesByOwner(
+                        authenticatedUser.getUserId(),
+                        authenticatedUser.getAuthorities()
+                ).stream()
                 .map(BusinessController::toResponse)
                 .toList();
     }

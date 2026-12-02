@@ -1,6 +1,7 @@
 package com.lineless.queue_service.service;
 
 import com.lineless.queue_service.entity.Business;
+import com.lineless.queue_service.entity.BusinessAdminAssignment;
 import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.exception.BusinessInUseException;
 import com.lineless.queue_service.exception.BusinessNotFoundException;
@@ -54,6 +55,7 @@ class BusinessServiceTest {
         businessService = new BusinessService(
                 businessRepository,
                 queueRepository,
+                businessAdminAssignmentRepository,
                 new AdministratorAuthorizationService(
                         businessAdminAssignmentRepository,
                         queueAdminAssignmentRepository
@@ -305,18 +307,77 @@ class BusinessServiceTest {
     }
 
     @Test
-    void shouldListBusinessesByOwner() {
-        UUID ownerId = UUID.randomUUID();
-        List<Business> businesses = List.of(
-                createBusiness(ownerId, "One"),
-                createBusiness(ownerId, "Two")
+    void shouldListBusinessesForActiveBusinessAdminAssignments() {
+        UUID adminId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), "Assigned Business");
+        when(businessAdminAssignmentRepository.findByAdminUserIdAndRevokedAtIsNull(adminId))
+                .thenReturn(List.of(createBusinessAdminAssignment(adminId, business, null)));
+
+        assertThat(businessService.getBusinessesByOwner(
+                adminId, authorities("ROLE_BUSINESS_ADMIN")
+        )).containsExactly(business);
+
+        verify(businessAdminAssignmentRepository)
+                .findByAdminUserIdAndRevokedAtIsNull(adminId);
+        verify(businessRepository, never()).findByCreatedByUserId(adminId);
+    }
+
+    @Test
+    void shouldDenyListingWhenBusinessAdminHasNoActiveAssignments() {
+        UUID adminId = UUID.randomUUID();
+        when(businessAdminAssignmentRepository.findByAdminUserIdAndRevokedAtIsNull(adminId))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> businessService.getBusinessesByOwner(
+                adminId, authorities("ROLE_BUSINESS_ADMIN")
+        )).isInstanceOf(BusinessAccessDeniedException.class);
+    }
+
+    @Test
+    void shouldNotListBusinessCreatedByUserWithoutActiveAssignment() {
+        UUID creatorId = UUID.randomUUID();
+        Business createdBusiness = createBusiness(creatorId, "Created Only");
+        org.mockito.Mockito.lenient().when(businessRepository.findByCreatedByUserId(creatorId))
+                .thenReturn(List.of(createdBusiness));
+        when(businessAdminAssignmentRepository.findByAdminUserIdAndRevokedAtIsNull(creatorId))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> businessService.getBusinessesByOwner(
+                creatorId, authorities("ROLE_BUSINESS_ADMIN")
+        )).isInstanceOf(BusinessAccessDeniedException.class);
+
+        verify(businessRepository, never()).findByCreatedByUserId(creatorId);
+    }
+
+    @Test
+    void shouldExcludeRevokedAssignmentsFromBusinessAdminListing() {
+        UUID adminId = UUID.randomUUID();
+        Business activeBusiness = createBusiness(UUID.randomUUID(), "Active Assignment");
+        Business revokedBusiness = createBusiness(UUID.randomUUID(), "Revoked Assignment");
+        BusinessAdminAssignment active = createBusinessAdminAssignment(adminId, activeBusiness, null);
+        BusinessAdminAssignment revoked = createBusinessAdminAssignment(
+                adminId, revokedBusiness, java.time.Instant.now()
         );
+        when(businessAdminAssignmentRepository.findByAdminUserIdAndRevokedAtIsNull(adminId))
+                .thenReturn(List.of(active));
 
-        when(businessRepository.findByCreatedByUserId(ownerId))
-                .thenReturn(businesses);
+        assertThat(businessService.getBusinessesByOwner(
+                adminId, authorities("ROLE_BUSINESS_ADMIN")
+        )).containsExactly(activeBusiness)
+                .doesNotContain(revoked.getBusiness());
+    }
 
-        assertThat(businessService.getBusinessesByOwner(ownerId))
-                .containsExactlyElementsOf(businesses);
+    @Test
+    void shouldDenyBusinessMineListingForPlatformAdminQueueAdminOrUserRole() {
+        UUID userId = UUID.randomUUID();
+        for (String role : List.of("ROLE_ADMIN", "ROLE_QUEUE_ADMIN", "ROLE_USER")) {
+            assertThatThrownBy(() -> businessService.getBusinessesByOwner(
+                    userId, authorities(role)
+            )).isInstanceOf(BusinessAccessDeniedException.class);
+        }
+
+        verify(businessAdminAssignmentRepository, never())
+                .findByAdminUserIdAndRevokedAtIsNull(any());
     }
 
     @Test
@@ -415,6 +476,20 @@ class BusinessServiceTest {
                 .map(SimpleGrantedAuthority::new)
                 .map(authority -> (GrantedAuthority) authority)
                 .toList();
+    }
+
+    private BusinessAdminAssignment createBusinessAdminAssignment(
+            UUID adminUserId,
+            Business business,
+            java.time.Instant revokedAt
+    ) {
+        BusinessAdminAssignment assignment = BeanUtils.instantiateClass(
+                BusinessAdminAssignment.class
+        );
+        assignment.setAdminUserId(adminUserId);
+        assignment.setBusiness(business);
+        assignment.setRevokedAt(revokedAt);
+        return assignment;
     }
 
     private Business createBusiness(UUID ownerId, String name) {

@@ -2,6 +2,7 @@ package com.lineless.queue_service.controller;
 
 import com.lineless.queue_service.config.SecurityConfig;
 import com.lineless.queue_service.entity.Business;
+import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.security.AuthenticatedUser;
 import com.lineless.queue_service.service.BusinessService;
 import org.junit.jupiter.api.Test;
@@ -126,15 +127,34 @@ class BusinessControllerTest {
     void shouldListMyBusinessesUsingAuthenticatedOwnerId() throws Exception {
         UUID ownerId = UUID.randomUUID();
         Business business = createBusiness(ownerId, "My Cafe", false);
-        when(businessService.getBusinessesByOwner(ownerId)).thenReturn(List.of(business));
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        when(businessService.getBusinessesByOwner(ownerId, List.of(businessAdmin)))
+                .thenReturn(List.of(business));
 
         mockMvc.perform(get("/api/v1/businesses/mine")
-                        .with(jwt().jwt(token -> token.subject(ownerId.toString()))))
+                        .with(jwt().jwt(token -> token.subject(ownerId.toString()))
+                                .authorities(businessAdmin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].name").value("My Cafe"));
 
-        verify(businessService).getBusinessesByOwner(ownerId);
+        verify(businessService).getBusinessesByOwner(ownerId, List.of(businessAdmin));
+    }
+
+    @Test
+    void shouldReturnForbiddenWhenAuthenticatedUserHasNoActiveBusinessAdminAssignment()
+            throws Exception {
+        UUID userId = UUID.randomUUID();
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        when(businessService.getBusinessesByOwner(userId, List.of(businessAdmin)))
+                .thenThrow(new BusinessAccessDeniedException());
+
+        mockMvc.perform(get("/api/v1/businesses/mine")
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(businessAdmin)))
+                .andExpect(status().isForbidden());
+
+        verify(businessService).getBusinessesByOwner(userId, List.of(businessAdmin));
     }
 
     @Test

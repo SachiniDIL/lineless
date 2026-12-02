@@ -29,9 +29,17 @@ public class AdministratorAuthorizationService {
             Collection<? extends GrantedAuthority> authorities,
             UUID businessId
     ) {
-        if (!hasAuthority(authorities, ROLE_BUSINESS_ADMIN)
-                || !businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId)) {
+        requireBusinessAdminRole(authorities);
+        if (!businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId)) {
             throw new BusinessAccessDeniedException(businessId);
+        }
+    }
+
+    public void requireBusinessAdminRole(
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        if (!hasAuthority(authorities, ROLE_BUSINESS_ADMIN)) {
+            throw new BusinessAccessDeniedException();
         }
     }
 
