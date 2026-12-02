@@ -43,7 +43,7 @@ public class BusinessService {
         String resolvedTimezone = resolveTimezone(timezone);
 
         Business business = BeanUtils.instantiateClass(Business.class);
-        business.setOwnerUserId(ownerUserId);
+        business.setCreatedByUserId(ownerUserId);
         business.setName(name.trim());
         business.setDescription(normalizeOptional(description));
         business.setCategory(normalizeOptional(category));
@@ -98,7 +98,7 @@ public class BusinessService {
     public Business getBusinessVisibleToUser(UUID businessId, UUID userId) {
         Business business = businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
-        if (business.isPublic() || (userId != null && userId.equals(business.getOwnerUserId()))) {
+        if (business.isPublic() || (userId != null && userId.equals(business.getCreatedByUserId()))) {
             return business;
         }
         throw new BusinessNotFoundException(businessId);
@@ -107,7 +107,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Business> getBusinessesByOwner(UUID ownerUserId) {
         validateOwner(ownerUserId);
-        return businessRepository.findByOwnerUserId(ownerUserId);
+        return businessRepository.findByCreatedByUserId(ownerUserId);
     }
 
     @Transactional(readOnly = true)
@@ -132,7 +132,7 @@ public class BusinessService {
         Business business = businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
 
-        if (!business.getOwnerUserId().equals(ownerUserId)) {
+        if (!business.getCreatedByUserId().equals(ownerUserId)) {
             throw new BusinessAccessDeniedException(businessId);
         }
 

@@ -384,7 +384,7 @@ public class QueueSessionService {
     }
 
     private void validateOwnership(Queue queue, UUID actingOwnerUserId) {
-        if (!queue.getBusiness().getOwnerUserId().equals(actingOwnerUserId)) {
+        if (!queue.getBusiness().getCreatedByUserId().equals(actingOwnerUserId)) {
             throw new BusinessAccessDeniedException(queue.getBusiness().getId());
         }
     }

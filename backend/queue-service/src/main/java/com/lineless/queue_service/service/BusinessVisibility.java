@@ -11,6 +11,6 @@ public final class BusinessVisibility {
     }
 
     public static boolean isVisibleTo(Business business, UUID userId) {
-        return business.isPublic() || Objects.equals(business.getOwnerUserId(), userId);
+        return business.isPublic() || Objects.equals(business.getCreatedByUserId(), userId);
     }
 }

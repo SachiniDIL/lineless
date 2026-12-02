@@ -286,7 +286,7 @@ class QueueSessionControllerTest {
     private QueueSession createSession(UUID queueId) {
         Business business = BeanUtils.instantiateClass(Business.class);
         business.setId(UUID.randomUUID());
-        business.setOwnerUserId(UUID.randomUUID());
+        business.setCreatedByUserId(UUID.randomUUID());
         business.setName("Business");
         business.setTimezone("Asia/Colombo");
 

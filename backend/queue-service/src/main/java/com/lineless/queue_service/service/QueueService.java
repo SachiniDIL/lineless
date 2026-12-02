@@ -165,7 +165,7 @@ public class QueueService {
                 .orElseThrow(() -> new QueueNotFoundException(queueId));
 
         Business business = queue.getBusiness();
-        if (!business.getOwnerUserId().equals(actingOwnerUserId)) {
+        if (!business.getCreatedByUserId().equals(actingOwnerUserId)) {
             throw new QueueAccessDeniedException(queueId);
         }
 
@@ -180,7 +180,7 @@ public class QueueService {
                 .orElseThrow(() -> new QueueNotFoundException(queueId));
 
         Business business = queue.getBusiness();
-        if (!business.getOwnerUserId().equals(actingOwnerUserId)) {
+        if (!business.getCreatedByUserId().equals(actingOwnerUserId)) {
             throw new QueueAccessDeniedException(queueId);
         }
 
@@ -191,7 +191,7 @@ public class QueueService {
         Business business = businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
 
-        if (!business.getOwnerUserId().equals(actingOwnerUserId)) {
+        if (!business.getCreatedByUserId().equals(actingOwnerUserId)) {
             throw new BusinessAccessDeniedException(businessId);
         }
 

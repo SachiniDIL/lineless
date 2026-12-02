@@ -59,7 +59,7 @@ class BusinessServiceTest {
                 true
         );
 
-        assertThat(created.getOwnerUserId()).isEqualTo(ownerId);
+        assertThat(created.getCreatedByUserId()).isEqualTo(ownerId);
         assertThat(created.getName()).isEqualTo("Main Business");
         assertThat(created.isPublic()).isTrue();
         assertThat(created.getTimezone()).isEqualTo("Asia/Colombo");
@@ -128,7 +128,7 @@ class BusinessServiceTest {
         assertThat(updated.getName()).isEqualTo("New Name");
         assertThat(updated.getDescription()).isEqualTo("New Description");
         assertThat(updated.isPublic()).isFalse();
-        assertThat(updated.getOwnerUserId()).isEqualTo(ownerId);
+        assertThat(updated.getCreatedByUserId()).isEqualTo(ownerId);
     }
 
     @Test
@@ -228,7 +228,7 @@ class BusinessServiceTest {
                 createBusiness(ownerId, "Two")
         );
 
-        when(businessRepository.findByOwnerUserId(ownerId))
+        when(businessRepository.findByCreatedByUserId(ownerId))
                 .thenReturn(businesses);
 
         assertThat(businessService.getBusinessesByOwner(ownerId))
@@ -304,7 +304,7 @@ class BusinessServiceTest {
 
     private Business createBusiness(UUID ownerId, String name) {
         Business business = BeanUtils.instantiateClass(Business.class);
-        business.setOwnerUserId(ownerId);
+        business.setCreatedByUserId(ownerId);
         business.setName(name);
         business.setTimezone("Asia/Colombo");
         business.setPublic(true);

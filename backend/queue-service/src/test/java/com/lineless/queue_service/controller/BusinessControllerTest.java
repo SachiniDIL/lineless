@@ -202,7 +202,7 @@ class BusinessControllerTest {
     private Business createBusiness(UUID ownerId, String name, boolean isPublic) {
         Business business = BeanUtils.instantiateClass(Business.class);
         business.setId(UUID.randomUUID());
-        business.setOwnerUserId(ownerId);
+        business.setCreatedByUserId(ownerId);
         business.setName(name);
         business.setDescription("A business");
         business.setCategory("Cafe");

@@ -597,7 +597,7 @@ class QueueSessionServiceTest {
     private Queue createQueue(UUID ownerId) {
         Business business = BeanUtils.instantiateClass(Business.class);
         business.setId(UUID.randomUUID());
-        business.setOwnerUserId(ownerId);
+        business.setCreatedByUserId(ownerId);
         business.setName("Test Business");
         business.setTimezone("Asia/Colombo");
 

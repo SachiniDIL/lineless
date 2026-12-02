@@ -25,8 +25,8 @@ public class Business {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "owner_user_id", nullable = false)
-    private UUID ownerUserId;
+    @Column(name = "created_by_user_id", nullable = false, updatable = false)
+    private UUID createdByUserId;
 
     @Column(name = "name", nullable = false, length = 255)
     private String name;

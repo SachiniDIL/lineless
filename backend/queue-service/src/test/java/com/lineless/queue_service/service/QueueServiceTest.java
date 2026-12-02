@@ -426,7 +426,7 @@ class QueueServiceTest {
     private Business createBusiness(UUID ownerId, UUID businessId) {
         Business business = BeanUtils.instantiateClass(Business.class);
         business.setId(businessId);
-        business.setOwnerUserId(ownerId);
+        business.setCreatedByUserId(ownerId);
         business.setName("Business");
         business.setTimezone("Asia/Colombo");
         business.setPublic(true);

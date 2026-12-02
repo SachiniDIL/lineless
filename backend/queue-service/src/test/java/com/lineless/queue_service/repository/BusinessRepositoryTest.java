@@ -41,7 +41,7 @@ class BusinessRepositoryTest extends AbstractRepositoryTest {
         );
 
         List<Business> ownedBusinesses =
-                businessRepository.findByOwnerUserId(ownerId);
+                businessRepository.findByCreatedByUserId(ownerId);
 
         List<Business> publicBusinesses =
                 businessRepository.findByIsPublicTrue();
@@ -69,7 +69,7 @@ class BusinessRepositoryTest extends AbstractRepositoryTest {
     ) {
         Business business = BeanUtils.instantiateClass(Business.class);
 
-        business.setOwnerUserId(ownerUserId);
+        business.setCreatedByUserId(ownerUserId);
         business.setName(name);
         business.setPublic(isPublic);
 

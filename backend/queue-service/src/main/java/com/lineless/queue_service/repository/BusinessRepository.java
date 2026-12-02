@@ -8,7 +8,7 @@ import java.util.UUID;
 
 public interface BusinessRepository extends JpaRepository<Business, UUID> {
 
-    List<Business> findByOwnerUserId(UUID ownerUserId);
+    List<Business> findByCreatedByUserId(UUID ownerUserId);
 
     List<Business> findByIsPublicTrue();
 }

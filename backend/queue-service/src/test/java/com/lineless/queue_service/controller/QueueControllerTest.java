@@ -226,7 +226,7 @@ class QueueControllerTest {
     private Queue createQueue(UUID businessId, String name, boolean isActive) {
         Business business = BeanUtils.instantiateClass(Business.class);
         business.setId(businessId);
-        business.setOwnerUserId(UUID.randomUUID());
+        business.setCreatedByUserId(UUID.randomUUID());
         business.setName("Business");
         business.setTimezone("Asia/Colombo");
 

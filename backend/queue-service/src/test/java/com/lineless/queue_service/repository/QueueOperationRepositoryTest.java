@@ -80,7 +80,7 @@ class QueueOperationRepositoryTest extends AbstractRepositoryTest {
     private Business createBusiness() {
         Business business = BeanUtils.instantiateClass(Business.class);
 
-        business.setOwnerUserId(UUID.randomUUID());
+        business.setCreatedByUserId(UUID.randomUUID());
         business.setName("Test Business");
         business.setPublic(true);
 

@@ -1411,7 +1411,7 @@ class QueueEntryServiceTest {
     void shouldAllowBusinessOwnerToViewPrivateBusinessSessionSummary() {
         QueueSession session = createSession(10, 4);
         session.getQueue().getBusiness().setPublic(false);
-        UUID ownerId = session.getQueue().getBusiness().getOwnerUserId();
+        UUID ownerId = session.getQueue().getBusiness().getCreatedByUserId();
         when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
         when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
                 .thenReturn(0L);
@@ -1737,7 +1737,7 @@ class QueueEntryServiceTest {
     private QueueSession createSession(int capacity, int nextTicketNumber) {
         Business business = BeanUtils.instantiateClass(Business.class);
         business.setId(UUID.randomUUID());
-        business.setOwnerUserId(UUID.randomUUID());
+        business.setCreatedByUserId(UUID.randomUUID());
         business.setName("Test Business");
 
         Queue queue = BeanUtils.instantiateClass(Queue.class);
