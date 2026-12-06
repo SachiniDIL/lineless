@@ -1,5 +1,6 @@
 package com.lineless.auth_service.integration;
 
+import com.lineless.auth_service.config.AbstractRedisIntegrationTest;
 import com.lineless.auth_service.entity.RefreshToken;
 import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserRole;
@@ -36,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional
 @Testcontainers
 @SpringBootTest
-class RefreshTokenIntegrationTest {
+class RefreshTokenIntegrationTest extends AbstractRedisIntegrationTest {
 
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;

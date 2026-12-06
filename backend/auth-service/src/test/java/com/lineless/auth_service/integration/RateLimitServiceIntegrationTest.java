@@ -1,5 +1,7 @@
 package com.lineless.auth_service.integration;
 
+import com.lineless.auth_service.config.AbstractRedisIntegrationTest;
+import com.lineless.auth_service.config.RedisTestContainer;
 import com.lineless.auth_service.config.Bucket4jConfig;
 import com.lineless.auth_service.config.RedisConfig;
 import com.lineless.auth_service.exception.RateLimitExceededException;
@@ -12,14 +14,7 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.time.Duration;
 import java.util.UUID;
@@ -38,17 +33,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         PasswordResetRateLimitService.class,
         ResendVerificationService.class
 })
-@Testcontainers
-class RateLimitServiceIntegrationTest {
-
-    private static final String REDIS_PASSWORD = "test-password";
+class RateLimitServiceIntegrationTest extends AbstractRedisIntegrationTest {
     private static final Duration REFILL_PERIOD = Duration.ofHours(1);
-    @Container
-    static GenericContainer<?> redis =
-            new GenericContainer<>(DockerImageName.parse("redis:7"))
-                    .withExposedPorts(6379)
-                    .withCommand("redis-server", "--requirepass", REDIS_PASSWORD)
-                    .waitingFor(Wait.forListeningPort());
     @Autowired
     private ProxyManager<String> proxyManager;
 
@@ -75,14 +61,6 @@ class RateLimitServiceIntegrationTest {
 
     @MockitoBean
     private EmailSenderService emailSenderService;
-
-    @DynamicPropertySource
-    static void configureRedis(DynamicPropertyRegistry registry) {
-        registry.add("spring.data.redis.host", redis::getHost);
-        registry.add("spring.data.redis.port", redis::getFirstMappedPort);
-        registry.add("spring.data.redis.password", () -> REDIS_PASSWORD);
-        registry.add("spring.data.redis.timeout", () -> "2s");
-    }
 
     @Test
     void allowsRequestsUpToCapacityThenRejectsNextRequest() {
@@ -163,8 +141,8 @@ class RateLimitServiceIntegrationTest {
 
         try {
             pauseAttempted = true;
-            redis.getDockerClient()
-                    .pauseContainerCmd(redis.getContainerId())
+            RedisTestContainer.container().getDockerClient()
+                    .pauseContainerCmd(RedisTestContainer.container().getContainerId())
                     .exec();
             pauseCompleted = true;
 
@@ -179,7 +157,7 @@ class RateLimitServiceIntegrationTest {
             if (pauseCompleted || pauseAttempted) {
                 Boolean paused = null;
                 try {
-                    paused = redis.getContainerInfo()
+                    paused = RedisTestContainer.container().getContainerInfo()
                             .getState()
                             .getPaused();
                 } catch (RuntimeException ignored) {
@@ -187,8 +165,8 @@ class RateLimitServiceIntegrationTest {
                 }
 
                 if (pauseCompleted || Boolean.TRUE.equals(paused)) {
-                    redis.getDockerClient()
-                            .unpauseContainerCmd(redis.getContainerId())
+                    RedisTestContainer.container().getDockerClient()
+                            .unpauseContainerCmd(RedisTestContainer.container().getContainerId())
                             .exec();
                 }
             }
@@ -199,10 +177,10 @@ class RateLimitServiceIntegrationTest {
                 .pollInterval(java.time.Duration.ofMillis(100))
                 .until(() -> {
                     org.testcontainers.containers.Container.ExecResult result =
-                            redis.execInContainer(
+                            RedisTestContainer.container().execInContainer(
                                     "redis-cli",
                                     "-a",
-                                    REDIS_PASSWORD,
+                                    RedisTestContainer.password(),
                                     "PING"
                             );
                     return result.getExitCode() == 0
