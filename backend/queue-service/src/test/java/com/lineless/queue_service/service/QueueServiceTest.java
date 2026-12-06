@@ -861,18 +861,18 @@ class QueueServiceTest {
     }
 
     @Test
-    void shouldAllowOwnerToViewQueuesOfPrivateBusiness() {
+    void shouldHideQueuesOfPrivateBusinessFromItsCreator() {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, businessId);
         business.setPublic(false);
-        Queue queue = createQueue(ownerId, business, "Private Queue");
 
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
-        when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
 
-        assertThat(queueService.getQueuesVisibleToUser(businessId, ownerId))
-                .containsExactly(queue);
+        assertThatThrownBy(() -> queueService.getQueuesVisibleToUser(businessId, ownerId))
+                .isInstanceOf(BusinessNotFoundException.class);
+
+        verify(queueRepository, never()).findByBusinessId(businessId);
     }
 
     @Test

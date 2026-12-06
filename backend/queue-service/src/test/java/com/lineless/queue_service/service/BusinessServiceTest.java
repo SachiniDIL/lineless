@@ -256,7 +256,7 @@ class BusinessServiceTest {
     }
 
     @Test
-    void shouldReturnPublicBusinessOrPrivateBusinessOwnedByUser() {
+    void shouldReturnPublicBusinessButHidePrivateBusinessFromItsCreator() {
         UUID ownerId = UUID.randomUUID();
         UUID otherUserId = UUID.randomUUID();
         UUID privateBusinessId = UUID.randomUUID();
@@ -271,8 +271,8 @@ class BusinessServiceTest {
         when(businessRepository.findById(publicBusiness.getId()))
                 .thenReturn(Optional.of(publicBusiness));
 
-        assertThat(businessService.getBusinessVisibleToUser(privateBusinessId, ownerId))
-                .isSameAs(privateBusiness);
+        assertThatThrownBy(() -> businessService.getBusinessVisibleToUser(privateBusinessId, ownerId))
+                .isInstanceOf(BusinessNotFoundException.class);
         assertThat(businessService.getBusinessVisibleToUser(publicBusiness.getId(), otherUserId))
                 .isSameAs(publicBusiness);
     }

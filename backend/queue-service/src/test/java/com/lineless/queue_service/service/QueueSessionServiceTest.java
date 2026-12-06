@@ -734,10 +734,9 @@ class QueueSessionServiceTest {
     }
 
     @Test
-    void shouldAllowOwnerToDiscoverPrivateQueueSessionsAndFilterDates() {
+    void shouldAllowAuthenticatedUserToDiscoverPublicQueueSessionsAndFilterDates() {
         UUID ownerId = UUID.randomUUID();
         Queue queue = createQueue(ownerId);
-        queue.getBusiness().setPublic(false);
         LocalDate fromDate = SESSION_DATE.plusDays(1);
         LocalDate toDate = SESSION_DATE.plusDays(3);
         QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
@@ -772,9 +771,9 @@ class QueueSessionServiceTest {
         assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
                 privateQueue.getId(), UUID.randomUUID(), null, null
         )).isInstanceOf(QueueNotFoundException.class);
-        assertThat(queueSessionService.getSessionsVisibleToUser(
+        assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
                 privateQueue.getId(), ownerId, null, null
-        )).isEmpty();
+        )).isInstanceOf(QueueNotFoundException.class);
 
         Queue inactiveQueue = createQueue(ownerId);
         inactiveQueue.setActive(false);
@@ -782,6 +781,7 @@ class QueueSessionServiceTest {
         assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
                 inactiveQueue.getId(), ownerId, null, null
         )).isInstanceOf(QueueNotFoundException.class);
+        verifyNoInteractions(queueSessionRepository);
         verifyNoInteractions(queueEntryRepository);
     }
 

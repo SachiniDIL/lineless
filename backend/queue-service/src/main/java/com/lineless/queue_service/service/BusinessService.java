@@ -111,7 +111,7 @@ public class BusinessService {
     public Business getBusinessVisibleToUser(UUID businessId, UUID userId) {
         Business business = businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
-        if (business.isPublic() || (userId != null && userId.equals(business.getCreatedByUserId()))) {
+        if (BusinessVisibility.isVisible(business)) {
             return business;
         }
         throw new BusinessNotFoundException(businessId);

@@ -463,7 +463,7 @@ public class QueueEntryService {
         QueueSession session = queueSessionRepository.findById(sessionId)
                 .orElseThrow(() -> sessionNotFound(sessionId));
         Business business = session.getQueue().getBusiness();
-        if (!BusinessVisibility.isVisibleTo(business, userId)) {
+        if (!BusinessVisibility.isVisible(business)) {
             throw sessionNotFound(sessionId);
         }
 

@@ -3,6 +3,7 @@ package com.lineless.queue_service.controller;
 import com.lineless.queue_service.config.SecurityConfig;
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.exception.BusinessAccessDeniedException;
+import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.security.AuthenticatedUser;
 import com.lineless.queue_service.service.BusinessService;
 import org.junit.jupiter.api.Test;
@@ -171,16 +172,15 @@ class BusinessControllerTest {
     }
 
     @Test
-    void shouldPassAuthenticatedOwnerIdWhenRetrievingBusiness() throws Exception {
+    void shouldReturnNotFoundWhenCreatorRequestsPrivateBusiness() throws Exception {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, "Private Cafe", false);
-        when(businessService.getBusinessVisibleToUser(businessId, ownerId)).thenReturn(business);
+        when(businessService.getBusinessVisibleToUser(businessId, ownerId))
+                .thenThrow(new BusinessNotFoundException(businessId));
 
         mockMvc.perform(get("/api/v1/businesses/{businessId}", businessId)
                         .with(jwt().jwt(token -> token.subject(ownerId.toString()))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Private Cafe"));
+                .andExpect(status().isNotFound());
 
         verify(businessService).getBusinessVisibleToUser(businessId, ownerId);
     }

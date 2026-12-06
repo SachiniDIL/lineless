@@ -10,6 +10,9 @@ import com.lineless.queue_service.entity.QueueSession;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueSessionStatus;
 import com.lineless.queue_service.exception.BusinessAccessDeniedException;
+import com.lineless.queue_service.exception.QueueNotFoundException;
+import com.lineless.queue_service.exception.QueueValidationCategory;
+import com.lineless.queue_service.exception.QueueValidationException;
 import com.lineless.queue_service.security.AuthenticatedUser;
 import com.lineless.queue_service.service.QueueEntryService;
 import com.lineless.queue_service.service.QueueSessionService;
@@ -254,6 +257,23 @@ class QueueSessionControllerTest {
     }
 
     @Test
+    void shouldReturnNotFoundWhenCreatorRequestsPrivateSessionSummary() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        UUID creatorId = UUID.randomUUID();
+        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId, creatorId))
+                .thenThrow(new QueueValidationException(
+                        "Queue session not found: " + sessionId,
+                        QueueValidationCategory.NOT_FOUND
+                ));
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/summary", sessionId)
+                        .with(jwt().jwt(token -> token.subject(creatorId.toString()))))
+                .andExpect(status().isNotFound());
+
+        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId, creatorId);
+    }
+
+    @Test
     void shouldReturnAuthenticatedCustomersOwnEntries() throws Exception {
         UUID sessionId = UUID.randomUUID();
         UUID customerId = UUID.randomUUID();
@@ -312,6 +332,20 @@ class QueueSessionControllerTest {
                 .andExpect(jsonPath("$", hasSize(0)));
 
         verify(queueSessionService).getSessionsVisibleToUser(queueId, userId, null, null);
+    }
+
+    @Test
+    void shouldReturnNotFoundWhenCreatorDiscoversSessionsOfPrivateQueue() throws Exception {
+        UUID queueId = UUID.randomUUID();
+        UUID creatorId = UUID.randomUUID();
+        when(queueSessionService.getSessionsVisibleToUser(queueId, creatorId, null, null))
+                .thenThrow(new QueueNotFoundException(queueId));
+
+        mockMvc.perform(get("/api/v1/queues/{queueId}/sessions", queueId)
+                        .with(jwt().jwt(token -> token.subject(creatorId.toString()))))
+                .andExpect(status().isNotFound());
+
+        verify(queueSessionService).getSessionsVisibleToUser(queueId, creatorId, null, null);
     }
 
     @Test

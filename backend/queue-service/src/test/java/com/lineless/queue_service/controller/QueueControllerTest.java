@@ -4,6 +4,7 @@ import com.lineless.queue_service.config.SecurityConfig;
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.entity.Queue;
 import com.lineless.queue_service.exception.BusinessAccessDeniedException;
+import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.exception.QueueAccessDeniedException;
 import com.lineless.queue_service.security.AuthenticatedUser;
 import com.lineless.queue_service.service.QueueService;
@@ -154,6 +155,20 @@ class QueueControllerTest {
                 .andExpect(jsonPath("$[0].name").value("Public Queue"));
 
         verify(queueService).getQueuesVisibleToUser(businessId, null);
+    }
+
+    @Test
+    void shouldReturnNotFoundWhenCreatorRequestsQueuesOfPrivateBusiness() throws Exception {
+        UUID creatorId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        when(queueService.getQueuesVisibleToUser(businessId, creatorId))
+                .thenThrow(new BusinessNotFoundException(businessId));
+
+        mockMvc.perform(get("/api/v1/businesses/{businessId}/queues", businessId)
+                        .with(jwt().jwt(token -> token.subject(creatorId.toString()))))
+                .andExpect(status().isNotFound());
+
+        verify(queueService).getQueuesVisibleToUser(businessId, creatorId);
     }
 
     @Test

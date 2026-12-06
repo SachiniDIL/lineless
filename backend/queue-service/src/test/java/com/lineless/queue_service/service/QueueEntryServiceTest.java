@@ -1621,18 +1621,19 @@ class QueueEntryServiceTest {
     }
 
     @Test
-    void shouldAllowBusinessOwnerToViewPrivateBusinessSessionSummary() {
+    void shouldHidePrivateBusinessSessionSummaryFromItsCreator() {
         QueueSession session = createSession(10, 4);
         session.getQueue().getBusiness().setPublic(false);
         UUID ownerId = session.getQueue().getBusiness().getCreatedByUserId();
         when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
-        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
-                .thenReturn(0L);
 
-        QueueSessionSummaryResponse summary = queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), ownerId);
+        assertThatThrownBy(() -> queueEntryService
+                .getSessionSummaryVisibleToUser(session.getId(), ownerId))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessage("Queue session not found: " + session.getId())
+                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);
 
-        assertThat(summary.sessionId()).isEqualTo(session.getId());
+        verifyNoInteractions(queueEntryRepository);
         verifyNoCallWrites();
     }
 
