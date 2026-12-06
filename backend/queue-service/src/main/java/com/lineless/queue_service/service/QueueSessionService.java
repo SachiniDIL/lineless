@@ -11,7 +11,6 @@ import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
 import com.lineless.queue_service.enums.SessionOperationType;
-import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.exception.QueueNotFoundException;
 import com.lineless.queue_service.exception.QueueValidationCategory;
 import com.lineless.queue_service.exception.QueueValidationException;
@@ -23,6 +22,7 @@ import com.lineless.queue_service.repository.QueueSessionRepository;
 import com.lineless.queue_service.repository.SessionOperationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.zone.ZoneRulesException;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +53,7 @@ public class QueueSessionService {
     private final QueueOperationRepository queueOperationRepository;
     private final SessionOperationRepository sessionOperationRepository;
     private final OutboxEventRepository outboxEventRepository;
+    private final AdministratorAuthorizationService administratorAuthorizationService;
 
     @Transactional(readOnly = true)
     public List<QueueSessionDiscoveryResponse> getSessionsVisibleToUser(
@@ -142,17 +144,23 @@ public class QueueSessionService {
     @Transactional
     public QueueSession openSession(
             UUID queueId,
-            UUID actingOwnerUserId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities,
             LocalDate sessionDate,
             Instant scheduledStartAt
     ) {
-        validateOwner(actingOwnerUserId);
+        validateActingUser(actingUserId);
         requireId(queueId, "queue ID");
         validateSessionSchedule(sessionDate, scheduledStartAt);
 
         Queue queue = queueRepository.findByIdForUpdate(queueId)
                 .orElseThrow(() -> new QueueNotFoundException(queueId));
-        validateOwnership(queue, actingOwnerUserId);
+        administratorAuthorizationService.requireQueueManagement(
+                actingUserId,
+                authorities,
+                queue.getBusiness().getId(),
+                queue.getId()
+        );
 
         ZoneId businessZone = resolveBusinessZone(queue);
         if (!scheduledStartAt.atZone(businessZone).toLocalDate().equals(sessionDate)) {
@@ -185,36 +193,48 @@ public class QueueSessionService {
             );
         }
 
-        return createOpenSession(queue, sessionDate, scheduledStartAt, actingOwnerUserId);
+        return createOpenSession(queue, sessionDate, scheduledStartAt, actingUserId);
     }
 
     @Transactional
-    public QueueSession pauseSession(UUID sessionId, UUID actingOwnerUserId) {
-        QueueSession session = findOwnedSessionForUpdate(sessionId, actingOwnerUserId);
+    public QueueSession pauseSession(
+            UUID sessionId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        QueueSession session = findAuthorizedSessionForUpdate(sessionId, actingUserId, authorities);
         if (session.getStatus() == QueueSessionStatus.PAUSED) {
             return session;
         }
         requireStatus(session, QueueSessionStatus.OPEN, "pause");
 
         session.setStatus(QueueSessionStatus.PAUSED);
-        return saveTransition(session, actingOwnerUserId, SessionOperationType.PAUSED);
+        return saveTransition(session, actingUserId, SessionOperationType.PAUSED);
     }
 
     @Transactional
-    public QueueSession resumeSession(UUID sessionId, UUID actingOwnerUserId) {
-        QueueSession session = findOwnedSessionForUpdate(sessionId, actingOwnerUserId);
+    public QueueSession resumeSession(
+            UUID sessionId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        QueueSession session = findAuthorizedSessionForUpdate(sessionId, actingUserId, authorities);
         if (session.getStatus() == QueueSessionStatus.OPEN) {
             return session;
         }
         requireStatus(session, QueueSessionStatus.PAUSED, "resume");
 
         session.setStatus(QueueSessionStatus.OPEN);
-        return saveTransition(session, actingOwnerUserId, SessionOperationType.RESUMED);
+        return saveTransition(session, actingUserId, SessionOperationType.RESUMED);
     }
 
     @Transactional
-    public QueueSession closeSession(UUID sessionId, UUID actingOwnerUserId) {
-        QueueSession session = findOwnedSessionForUpdate(sessionId, actingOwnerUserId);
+    public QueueSession closeSession(
+            UUID sessionId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        QueueSession session = findAuthorizedSessionForUpdate(sessionId, actingUserId, authorities);
         if (session.getStatus() == QueueSessionStatus.CLOSED) {
             return session;
         }
@@ -233,16 +253,17 @@ public class QueueSessionService {
 
         session.setStatus(QueueSessionStatus.CLOSED);
         session.setClosedAt(Instant.now());
-        return saveTransition(session, actingOwnerUserId, SessionOperationType.CLOSED);
+        return saveTransition(session, actingUserId, SessionOperationType.CLOSED);
     }
 
     @Transactional
     public QueueSession cancelSession(
             UUID sessionId,
-            UUID actingOwnerUserId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities,
             String cancellationReason
     ) {
-        QueueSession session = findOwnedSessionForUpdate(sessionId, actingOwnerUserId);
+        QueueSession session = findAuthorizedSessionForUpdate(sessionId, actingUserId, authorities);
         if (session.getStatus() == QueueSessionStatus.CANCELLED) {
             return session;
         }
@@ -260,7 +281,7 @@ public class QueueSessionService {
         List<QueueOperation> entryOperations = activeEntries.stream()
                 .map(entry -> createCancellationOperation(
                         entry,
-                        actingOwnerUserId,
+                        actingUserId,
                         normalizedReason
                 ))
                 .toList();
@@ -271,7 +292,7 @@ public class QueueSessionService {
         session.setClosedAt(Instant.now());
         return saveTransition(
                 session,
-                actingOwnerUserId,
+                actingUserId,
                 SessionOperationType.CANCELLED,
                 normalizedReason
         );
@@ -370,8 +391,12 @@ public class QueueSessionService {
         return payload;
     }
 
-    private QueueSession findOwnedSessionForUpdate(UUID sessionId, UUID actingOwnerUserId) {
-        validateOwner(actingOwnerUserId);
+    private QueueSession findAuthorizedSessionForUpdate(
+            UUID sessionId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        validateActingUser(actingUserId);
         requireId(sessionId, "session ID");
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
@@ -379,14 +404,14 @@ public class QueueSessionService {
                         "Queue session not found: " + sessionId,
                         QueueValidationCategory.NOT_FOUND
                 ));
-        validateOwnership(session.getQueue(), actingOwnerUserId);
+        Queue queue = session.getQueue();
+        administratorAuthorizationService.requireQueueManagement(
+                actingUserId,
+                authorities,
+                queue.getBusiness().getId(),
+                queue.getId()
+        );
         return session;
-    }
-
-    private void validateOwnership(Queue queue, UUID actingOwnerUserId) {
-        if (!queue.getBusiness().getCreatedByUserId().equals(actingOwnerUserId)) {
-            throw new BusinessAccessDeniedException(queue.getBusiness().getId());
-        }
     }
 
     private void validateSessionSchedule(LocalDate sessionDate, Instant scheduledStartAt) {
@@ -429,8 +454,8 @@ public class QueueSessionService {
         }
     }
 
-    private void validateOwner(UUID actingOwnerUserId) {
-        requireId(actingOwnerUserId, "owner user ID");
+    private void validateActingUser(UUID actingUserId) {
+        requireId(actingUserId, "owner user ID");
     }
 
     private void requireId(UUID id, String fieldName) {

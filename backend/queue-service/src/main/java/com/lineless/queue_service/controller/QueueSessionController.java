@@ -59,6 +59,7 @@ public class QueueSessionController {
         QueueSession session = queueSessionService.openSession(
                 queueId,
                 authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities(),
                 request.sessionDate(),
                 request.scheduledStartAt()
         );
@@ -69,7 +70,8 @@ public class QueueSessionController {
     public QueueSessionResponse pauseSession(@PathVariable UUID sessionId) {
         return toResponse(queueSessionService.pauseSession(
                 sessionId,
-                authenticatedUser.getUserId()
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
         ));
     }
 
@@ -77,7 +79,8 @@ public class QueueSessionController {
     public QueueSessionResponse resumeSession(@PathVariable UUID sessionId) {
         return toResponse(queueSessionService.resumeSession(
                 sessionId,
-                authenticatedUser.getUserId()
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
         ));
     }
 
@@ -85,7 +88,8 @@ public class QueueSessionController {
     public QueueSessionResponse closeSession(@PathVariable UUID sessionId) {
         return toResponse(queueSessionService.closeSession(
                 sessionId,
-                authenticatedUser.getUserId()
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
         ));
     }
 
@@ -97,6 +101,7 @@ public class QueueSessionController {
         return toResponse(queueSessionService.cancelSession(
                 sessionId,
                 authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities(),
                 request.cancellationReason()
         ));
     }

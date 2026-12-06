@@ -9,6 +9,7 @@ import com.lineless.queue_service.entity.Queue;
 import com.lineless.queue_service.entity.QueueSession;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueSessionStatus;
+import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.security.AuthenticatedUser;
 import com.lineless.queue_service.service.QueueEntryService;
 import com.lineless.queue_service.service.QueueSessionService;
@@ -20,6 +21,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -34,6 +36,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -62,14 +65,18 @@ class QueueSessionControllerTest {
     void shouldOpenSessionAndReturnCreatedResponse() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
+        SimpleGrantedAuthority businessAdmin =
+                new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
         QueueSession session = createSession(queueId);
         when(queueSessionService.openSession(
-                eq(queueId), eq(userId), eq(LocalDate.of(2026, 12, 1)),
+                eq(queueId), eq(userId), eq(List.of(businessAdmin)),
+                eq(LocalDate.of(2026, 12, 1)),
                 eq(Instant.parse("2026-12-01T10:00:00Z"))
         )).thenReturn(session);
 
         mockMvc.perform(post("/api/v1/queues/{queueId}/sessions", queueId)
-                        .with(jwt().jwt(token -> token.subject(userId.toString())))
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(businessAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"sessionDate":"2026-12-01","scheduledStartAt":"2026-12-01T10:00:00Z"}
@@ -85,6 +92,7 @@ class QueueSessionControllerTest {
         verify(queueSessionService).openSession(
                 queueId,
                 userId,
+                List.of(businessAdmin),
                 LocalDate.of(2026, 12, 1),
                 Instant.parse("2026-12-01T10:00:00Z")
         );
@@ -104,39 +112,50 @@ class QueueSessionControllerTest {
     @Test
     void shouldPauseResumeAndCloseSessionUsingAuthenticatedUserId() throws Exception {
         UUID userId = UUID.randomUUID();
+        SimpleGrantedAuthority businessAdmin =
+                new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
         QueueSession session = createSession(UUID.randomUUID());
         UUID sessionId = session.getId();
-        when(queueSessionService.pauseSession(sessionId, userId)).thenReturn(session);
-        when(queueSessionService.resumeSession(sessionId, userId)).thenReturn(session);
-        when(queueSessionService.closeSession(sessionId, userId)).thenReturn(session);
+        when(queueSessionService.pauseSession(sessionId, userId, List.of(businessAdmin)))
+                .thenReturn(session);
+        when(queueSessionService.resumeSession(sessionId, userId, List.of(businessAdmin)))
+                .thenReturn(session);
+        when(queueSessionService.closeSession(sessionId, userId, List.of(businessAdmin)))
+                .thenReturn(session);
 
         mockMvc.perform(post("/api/v1/sessions/{sessionId}/pause", sessionId)
-                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(businessAdmin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(sessionId.toString()));
         mockMvc.perform(post("/api/v1/sessions/{sessionId}/resume", sessionId)
-                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(businessAdmin)))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/sessions/{sessionId}/close", sessionId)
-                        .with(jwt().jwt(token -> token.subject(userId.toString()))))
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(businessAdmin)))
                 .andExpect(status().isOk());
 
-        verify(queueSessionService).pauseSession(sessionId, userId);
-        verify(queueSessionService).resumeSession(sessionId, userId);
-        verify(queueSessionService).closeSession(sessionId, userId);
+        verify(queueSessionService).pauseSession(sessionId, userId, List.of(businessAdmin));
+        verify(queueSessionService).resumeSession(sessionId, userId, List.of(businessAdmin));
+        verify(queueSessionService).closeSession(sessionId, userId, List.of(businessAdmin));
     }
 
     @Test
     void shouldCancelSessionUsingAuthenticatedUserIdAndReason() throws Exception {
         UUID userId = UUID.randomUUID();
+        SimpleGrantedAuthority businessAdmin =
+                new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
         QueueSession session = createSession(UUID.randomUUID());
         session.setCancellationReason("Service unavailable");
         when(queueSessionService.cancelSession(
-                session.getId(), userId, "Service unavailable"
+                session.getId(), userId, List.of(businessAdmin), "Service unavailable"
         )).thenReturn(session);
 
         mockMvc.perform(post("/api/v1/sessions/{sessionId}/cancel", session.getId())
-                        .with(jwt().jwt(token -> token.subject(userId.toString())))
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(businessAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"cancellationReason":"Service unavailable"}
@@ -145,8 +164,54 @@ class QueueSessionControllerTest {
                 .andExpect(jsonPath("$.cancellationReason").value("Service unavailable"));
 
         verify(queueSessionService).cancelSession(
-                session.getId(), userId, "Service unavailable"
+                session.getId(), userId, List.of(businessAdmin), "Service unavailable"
         );
+    }
+
+    @Test
+    void shouldReturnForbiddenWhenSessionManagementIsUnauthorized() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+        SimpleGrantedAuthority platformAdmin = new SimpleGrantedAuthority("ROLE_ADMIN");
+        List<SimpleGrantedAuthority> authorities = List.of(platformAdmin);
+        doThrow(new BusinessAccessDeniedException())
+                .when(queueSessionService).openSession(
+                        eq(queueId), eq(userId), eq(authorities),
+                        eq(LocalDate.of(2026, 12, 1)),
+                        eq(Instant.parse("2026-12-01T10:00:00Z"))
+                );
+        doThrow(new BusinessAccessDeniedException())
+                .when(queueSessionService).pauseSession(sessionId, userId, authorities);
+        doThrow(new BusinessAccessDeniedException())
+                .when(queueSessionService).resumeSession(sessionId, userId, authorities);
+        doThrow(new BusinessAccessDeniedException())
+                .when(queueSessionService).closeSession(sessionId, userId, authorities);
+        doThrow(new BusinessAccessDeniedException())
+                .when(queueSessionService).cancelSession(
+                        sessionId, userId, authorities, "Unauthorized"
+                );
+
+        var auth = jwt().jwt(token -> token.subject(userId.toString()))
+                .authorities(platformAdmin);
+        mockMvc.perform(post("/api/v1/queues/{queueId}/sessions", queueId)
+                        .with(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sessionDate":"2026-12-01","scheduledStartAt":"2026-12-01T10:00:00Z"}
+                                """))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/pause", sessionId).with(auth))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/resume", sessionId).with(auth))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/close", sessionId).with(auth))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/cancel", sessionId)
+                        .with(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cancellationReason\":\"Unauthorized\"}"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

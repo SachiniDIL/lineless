@@ -6,7 +6,7 @@ import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
 import com.lineless.queue_service.enums.SessionOperationType;
-import com.lineless.queue_service.exception.BusinessAccessDeniedException;
+import com.lineless.queue_service.exception.QueueAccessDeniedException;
 import com.lineless.queue_service.exception.QueueNotFoundException;
 import com.lineless.queue_service.exception.QueueValidationException;
 import com.lineless.queue_service.repository.*;
@@ -15,11 +15,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.beans.BeanUtils;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,6 +56,12 @@ class QueueSessionServiceTest {
     @Mock
     private OutboxEventRepository outboxEventRepository;
 
+    @Mock
+    private BusinessAdminAssignmentRepository businessAdminAssignmentRepository;
+
+    @Mock
+    private QueueAdminAssignmentRepository queueAdminAssignmentRepository;
+
     private QueueSessionService queueSessionService;
 
     @BeforeEach
@@ -63,8 +72,16 @@ class QueueSessionServiceTest {
                 queueEntryRepository,
                 queueOperationRepository,
                 sessionOperationRepository,
-                outboxEventRepository
+                outboxEventRepository,
+                new AdministratorAuthorizationService(
+                        businessAdminAssignmentRepository,
+                        queueAdminAssignmentRepository
+                )
         );
+        lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(any(), any()))
+                .thenReturn(true);
+        lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(any(), any(), any()))
+                .thenReturn(true);
         lenient().when(queueSessionRepository.save(any(QueueSession.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(queueSessionRepository.saveAndFlush(any(QueueSession.class)))
@@ -87,7 +104,7 @@ class QueueSessionServiceTest {
                 queue.getId(), SESSION_DATE
         )).thenReturn(Optional.empty());
 
-        QueueSession opened = queueSessionService.openSession(
+        QueueSession opened = openAsBusinessAdmin(
                 queue.getId(),
                 ownerId,
                 SESSION_DATE,
@@ -116,7 +133,7 @@ class QueueSessionServiceTest {
                 queue.getId(), SESSION_DATE
         )).thenReturn(Optional.of(existing));
 
-        QueueSession result = queueSessionService.openSession(
+        QueueSession result = openAsBusinessAdmin(
                 queue.getId(),
                 ownerId,
                 SESSION_DATE,
@@ -135,7 +152,7 @@ class QueueSessionServiceTest {
         when(queueRepository.findByIdForUpdate(queue.getId()))
                 .thenReturn(Optional.of(queue));
 
-        assertThatThrownBy(() -> queueSessionService.openSession(
+        assertThatThrownBy(() -> openAsBusinessAdmin(
                 queue.getId(), ownerId, SESSION_DATE,
                 SESSION_DATE.atStartOfDay(BUSINESS_ZONE).toInstant()
         )).isInstanceOf(QueueValidationException.class)
@@ -155,7 +172,7 @@ class QueueSessionServiceTest {
                 queue.getId(), SESSION_DATE
         )).thenReturn(Optional.of(paused));
 
-        assertThatThrownBy(() -> queueSessionService.openSession(
+        assertThatThrownBy(() -> openAsBusinessAdmin(
                 queue.getId(), ownerId, SESSION_DATE,
                 SESSION_DATE.atStartOfDay(BUSINESS_ZONE).toInstant()
         )).isInstanceOf(QueueValidationException.class)
@@ -171,7 +188,7 @@ class QueueSessionServiceTest {
         when(queueRepository.findByIdForUpdate(queue.getId()))
                 .thenReturn(Optional.of(queue));
 
-        assertThatThrownBy(() -> queueSessionService.openSession(
+        assertThatThrownBy(() -> openAsBusinessAdmin(
                 queue.getId(), ownerId, SESSION_DATE,
                 SESSION_DATE.plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant()
         )).isInstanceOf(QueueValidationException.class)
@@ -188,7 +205,7 @@ class QueueSessionServiceTest {
         when(queueSessionRepository.findByQueueIdAndSessionDate(queue.getId(), pastDate))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueSessionService.openSession(
+        assertThatThrownBy(() -> openAsBusinessAdmin(
                 queue.getId(),
                 ownerId,
                 pastDate,
@@ -209,7 +226,7 @@ class QueueSessionServiceTest {
         when(queueSessionRepository.findByQueueIdAndSessionDate(queue.getId(), futureDate))
                 .thenReturn(Optional.empty());
 
-        QueueSession opened = queueSessionService.openSession(
+        QueueSession opened = openAsBusinessAdmin(
                 queue.getId(),
                 ownerId,
                 futureDate,
@@ -232,12 +249,12 @@ class QueueSessionServiceTest {
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
 
-        QueueSession paused = queueSessionService.pauseSession(session.getId(), ownerId);
+        QueueSession paused = pauseAsBusinessAdmin(session.getId(), ownerId);
         assertThat(paused.getStatus()).isEqualTo(QueueSessionStatus.PAUSED);
 
-        QueueSession resumed = queueSessionService.resumeSession(session.getId(), ownerId);
+        QueueSession resumed = resumeAsBusinessAdmin(session.getId(), ownerId);
         assertThat(resumed.getStatus()).isEqualTo(QueueSessionStatus.OPEN);
-        assertThat(queueSessionService.resumeSession(session.getId(), ownerId))
+        assertThat(resumeAsBusinessAdmin(session.getId(), ownerId))
                 .isSameAs(resumed);
         assertThat(activeEntries)
                 .extracting(QueueEntry::getStatus)
@@ -264,8 +281,8 @@ class QueueSessionServiceTest {
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
 
-        queueSessionService.pauseSession(session.getId(), ownerId);
-        queueSessionService.pauseSession(session.getId(), ownerId);
+        pauseAsBusinessAdmin(session.getId(), ownerId);
+        pauseAsBusinessAdmin(session.getId(), ownerId);
 
         verify(sessionOperationRepository).save(any(SessionOperation.class));
         verify(sessionOperationRepository, org.mockito.Mockito.times(1))
@@ -282,9 +299,9 @@ class QueueSessionServiceTest {
         when(queueSessionRepository.findByIdForUpdate(closed.getId()))
                 .thenReturn(Optional.of(closed));
 
-        assertThatThrownBy(() -> queueSessionService.pauseSession(closed.getId(), ownerId))
+        assertThatThrownBy(() -> pauseAsBusinessAdmin(closed.getId(), ownerId))
                 .isInstanceOf(QueueValidationException.class);
-        assertThatThrownBy(() -> queueSessionService.resumeSession(closed.getId(), ownerId))
+        assertThatThrownBy(() -> resumeAsBusinessAdmin(closed.getId(), ownerId))
                 .isInstanceOf(QueueValidationException.class);
         verifyNoInteractions(sessionOperationRepository, outboxEventRepository);
     }
@@ -299,7 +316,7 @@ class QueueSessionServiceTest {
                 session.getId(), List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
         )).thenReturn(1L);
 
-        assertThatThrownBy(() -> queueSessionService.closeSession(session.getId(), ownerId))
+        assertThatThrownBy(() -> closeAsBusinessAdmin(session.getId(), ownerId))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("WAITING or CALLED");
 
@@ -316,7 +333,7 @@ class QueueSessionServiceTest {
                 session.getId(), List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
         )).thenReturn(0L);
 
-        QueueSession closed = queueSessionService.closeSession(session.getId(), ownerId);
+        QueueSession closed = closeAsBusinessAdmin(session.getId(), ownerId);
 
         assertThat(closed.getStatus()).isEqualTo(QueueSessionStatus.CLOSED);
         assertThat(closed.getClosedAt()).isNotNull();
@@ -330,8 +347,8 @@ class QueueSessionServiceTest {
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
 
-        queueSessionService.closeSession(session.getId(), ownerId);
-        queueSessionService.closeSession(session.getId(), ownerId);
+        closeAsBusinessAdmin(session.getId(), ownerId);
+        closeAsBusinessAdmin(session.getId(), ownerId);
 
         verify(queueEntryRepository).countBySessionIdAndStatusIn(
                 session.getId(), List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
@@ -358,7 +375,7 @@ class QueueSessionServiceTest {
                 session.getId(), List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
         )).thenReturn(entries.subList(0, 2));
 
-        QueueSession cancelled = queueSessionService.cancelSession(
+        QueueSession cancelled = cancelAsBusinessAdmin(
                 session.getId(), ownerId, "  Unexpected closure  "
         );
 
@@ -418,7 +435,7 @@ class QueueSessionServiceTest {
                 session.getId(), List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
         )).thenReturn(List.of());
 
-        assertThat(queueSessionService.cancelSession(
+        assertThat(cancelAsBusinessAdmin(
                 session.getId(), ownerId, "Cancelled after start"
         ).getStatus()).isEqualTo(QueueSessionStatus.CANCELLED);
     }
@@ -437,8 +454,8 @@ class QueueSessionServiceTest {
                 session.getId(), List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
         )).thenReturn(activeEntries);
 
-        queueSessionService.cancelSession(session.getId(), ownerId, "Reason");
-        queueSessionService.cancelSession(session.getId(), ownerId, "Different reason");
+        cancelAsBusinessAdmin(session.getId(), ownerId, "Reason");
+        cancelAsBusinessAdmin(session.getId(), ownerId, "Different reason");
 
         verify(sessionOperationRepository).save(any(SessionOperation.class));
         verify(sessionOperationRepository, org.mockito.Mockito.times(1))
@@ -451,16 +468,225 @@ class QueueSessionServiceTest {
 
     @Test
     void shouldRejectManagementByAnotherBusinessOwner() {
-        UUID ownerId = UUID.randomUUID();
-        QueueSession session = createSession(createQueue(ownerId), QueueSessionStatus.OPEN);
+        UUID creatorId = UUID.randomUUID();
+        UUID unauthorizedUserId = UUID.randomUUID();
+        Queue queue = createQueue(creatorId);
+        QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                unauthorizedUserId,
+                queue.getBusiness().getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> queueSessionService.pauseSession(
+                session.getId(),
+                unauthorizedUserId,
+                authorities("ROLE_BUSINESS_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        verifyNoInteractions(sessionOperationRepository, outboxEventRepository);
+    }
+
+    @Test
+    void shouldAllowAssignedBusinessAdminToOpenAndManageAnotherCreatorsQueueSession() {
+        UUID creatorId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        Queue queue = createQueue(creatorId);
+        when(queueRepository.findByIdForUpdate(queue.getId())).thenReturn(Optional.of(queue));
+        when(queueSessionRepository.findByQueueIdAndSessionDate(queue.getId(), SESSION_DATE))
+                .thenReturn(Optional.empty());
+
+        QueueSession opened = queueSessionService.openSession(
+                queue.getId(),
+                adminId,
+                authorities("ROLE_BUSINESS_ADMIN"),
+                SESSION_DATE,
+                SESSION_DATE.atTime(9, 0).atZone(BUSINESS_ZONE).toInstant()
+        );
+        when(queueSessionRepository.findByIdForUpdate(opened.getId()))
+                .thenReturn(Optional.of(opened));
+
+        assertThat(queueSessionService.pauseSession(
+                opened.getId(),
+                adminId,
+                authorities("ROLE_BUSINESS_ADMIN")
+        ).getStatus()).isEqualTo(QueueSessionStatus.PAUSED);
+        verify(businessAdminAssignmentRepository, times(2)).existsActiveAssignment(
+                adminId,
+                queue.getBusiness().getId()
+        );
+    }
+
+    @Test
+    void shouldAllowAssignedQueueAdminToOpenAndManageTheirAssignedQueue() {
+        UUID creatorId = UUID.randomUUID();
+        UUID queueAdminId = UUID.randomUUID();
+        Queue queue = createQueue(creatorId);
+        when(queueRepository.findByIdForUpdate(queue.getId())).thenReturn(Optional.of(queue));
+        when(queueSessionRepository.findByQueueIdAndSessionDate(queue.getId(), SESSION_DATE))
+                .thenReturn(Optional.empty());
+
+        QueueSession opened = queueSessionService.openSession(
+                queue.getId(),
+                queueAdminId,
+                authorities("ROLE_QUEUE_ADMIN"),
+                SESSION_DATE,
+                SESSION_DATE.atTime(9, 0).atZone(BUSINESS_ZONE).toInstant()
+        );
+        when(queueSessionRepository.findByIdForUpdate(opened.getId()))
+                .thenReturn(Optional.of(opened));
+
+        assertThat(queueSessionService.pauseSession(
+                opened.getId(),
+                queueAdminId,
+                authorities("ROLE_QUEUE_ADMIN")
+        ).getStatus()).isEqualTo(QueueSessionStatus.PAUSED);
+        verify(queueAdminAssignmentRepository, times(2)).existsActiveAssignment(
+                queueAdminId,
+                queue.getBusiness().getId(),
+                queue.getId()
+        );
+    }
+
+    @Test
+    void shouldDenyQueueAdminForQueueAssignedToAnotherAdministrator() {
+        UUID queueAdminId = UUID.randomUUID();
+        Queue queue = createQueue(UUID.randomUUID());
+        QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId,
+                queue.getBusiness().getId(),
+                queue.getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> queueSessionService.pauseSession(
+                session.getId(), queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoInteractions(sessionOperationRepository, outboxEventRepository);
+    }
+
+    @Test
+    void shouldDenyQueueAdminForQueueInAnotherBusiness() {
+        UUID queueAdminId = UUID.randomUUID();
+        Queue assignedQueueInOtherBusiness = createQueue(UUID.randomUUID());
+        Queue queue = createQueue(UUID.randomUUID());
+        assertThat(assignedQueueInOtherBusiness.getBusiness().getId())
+                .isNotEqualTo(queue.getBusiness().getId());
+        QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId,
+                queue.getBusiness().getId(),
+                queue.getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> queueSessionService.pauseSession(
+                session.getId(), queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verify(queueAdminAssignmentRepository).existsActiveAssignment(
+                queueAdminId,
+                queue.getBusiness().getId(),
+                queue.getId()
+        );
+    }
+
+    @Test
+    void shouldDenyQueueAdminWhenParentBusinessAssignmentIsRevoked() {
+        UUID queueAdminId = UUID.randomUUID();
+        Queue queue = createQueue(UUID.randomUUID());
+        QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId,
+                queue.getBusiness().getId(),
+                queue.getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> queueSessionService.resumeSession(
+                session.getId(), queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoInteractions(sessionOperationRepository, outboxEventRepository);
+    }
+
+    @Test
+    void shouldDenyQueueAdminWhenChildQueueAssignmentIsRevoked() {
+        UUID queueAdminId = UUID.randomUUID();
+        Queue queue = createQueue(UUID.randomUUID());
+        QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId,
+                queue.getBusiness().getId(),
+                queue.getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> queueSessionService.closeSession(
+                session.getId(), queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoInteractions(queueEntryRepository, sessionOperationRepository, outboxEventRepository);
+    }
+
+    @Test
+    void shouldDenyBusinessCreatorWithoutAdministratorAssignment() {
+        UUID creatorId = UUID.randomUUID();
+        Queue queue = createQueue(creatorId);
+        QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                creatorId,
+                queue.getBusiness().getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> queueSessionService.cancelSession(
+                session.getId(),
+                creatorId,
+                authorities("ROLE_BUSINESS_ADMIN"),
+                "Cancellation"
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoInteractions(queueEntryRepository, queueOperationRepository,
+                sessionOperationRepository, outboxEventRepository);
+    }
+
+    @Test
+    void shouldDenyPlatformAdminWithoutBusinessOrQueueAdminAssignment() {
+        UUID platformAdminId = UUID.randomUUID();
+        Queue queue = createQueue(UUID.randomUUID());
+        QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
 
         assertThatThrownBy(() -> queueSessionService.pauseSession(
-                session.getId(), UUID.randomUUID()
-        )).isInstanceOf(BusinessAccessDeniedException.class);
+                session.getId(), platformAdminId, authorities("ROLE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoInteractions(businessAdminAssignmentRepository, queueAdminAssignmentRepository,
+                sessionOperationRepository, outboxEventRepository);
+    }
 
-        verifyNoInteractions(sessionOperationRepository, outboxEventRepository);
+    @Test
+    void shouldUseBusinessAdminAccessForDualRoleUserWithActiveBusinessAssignment() {
+        UUID adminId = UUID.randomUUID();
+        Queue queue = createQueue(UUID.randomUUID());
+        QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                adminId,
+                queue.getBusiness().getId()
+        )).thenReturn(true);
+
+        assertThat(queueSessionService.pauseSession(
+                session.getId(),
+                adminId,
+                authorities("ROLE_BUSINESS_ADMIN", "ROLE_QUEUE_ADMIN")
+        ).getStatus()).isEqualTo(QueueSessionStatus.PAUSED);
+        verifyNoInteractions(queueAdminAssignmentRepository);
     }
 
     @Test
@@ -584,6 +810,59 @@ class QueueSessionServiceTest {
         assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
                 queueId, null, null, null
         )).isInstanceOf(QueueNotFoundException.class);
+    }
+
+    private QueueSession openAsBusinessAdmin(
+            UUID queueId,
+            UUID userId,
+            LocalDate sessionDate,
+            Instant scheduledStartAt
+    ) {
+        return queueSessionService.openSession(
+                queueId,
+                userId,
+                authorities("ROLE_BUSINESS_ADMIN"),
+                sessionDate,
+                scheduledStartAt
+        );
+    }
+
+    private QueueSession pauseAsBusinessAdmin(UUID sessionId, UUID userId) {
+        return queueSessionService.pauseSession(
+                sessionId, userId, authorities("ROLE_BUSINESS_ADMIN")
+        );
+    }
+
+    private QueueSession resumeAsBusinessAdmin(UUID sessionId, UUID userId) {
+        return queueSessionService.resumeSession(
+                sessionId, userId, authorities("ROLE_BUSINESS_ADMIN")
+        );
+    }
+
+    private QueueSession closeAsBusinessAdmin(UUID sessionId, UUID userId) {
+        return queueSessionService.closeSession(
+                sessionId, userId, authorities("ROLE_BUSINESS_ADMIN")
+        );
+    }
+
+    private QueueSession cancelAsBusinessAdmin(
+            UUID sessionId,
+            UUID userId,
+            String reason
+    ) {
+        return queueSessionService.cancelSession(
+                sessionId,
+                userId,
+                authorities("ROLE_BUSINESS_ADMIN"),
+                reason
+        );
+    }
+
+    private Collection<GrantedAuthority> authorities(String... roles) {
+        return java.util.Arrays.stream(roles)
+                .map(SimpleGrantedAuthority::new)
+                .map(authority -> (GrantedAuthority) authority)
+                .toList();
     }
 
     private QueueEntryRepository.SessionOccupiedPlaces occupiedPlaces(UUID sessionId, long count) {
