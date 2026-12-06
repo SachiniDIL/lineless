@@ -79,6 +79,7 @@ public class QueueController {
         Queue queue = queueService.updateQueue(
                 queueId,
                 authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities(),
                 request.getName(),
                 request.getDescription(),
                 request.getTicketPrefix(),
@@ -91,19 +92,31 @@ public class QueueController {
 
     @PostMapping("/queues/{queueId}/activate")
     public ResponseEntity<Void> activateQueue(@PathVariable UUID queueId) {
-        queueService.activateQueue(queueId, authenticatedUser.getUserId());
+        queueService.activateQueue(
+                queueId,
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
+        );
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/queues/{queueId}/deactivate")
     public ResponseEntity<Void> deactivateQueue(@PathVariable UUID queueId) {
-        queueService.deactivateQueue(queueId, authenticatedUser.getUserId());
+        queueService.deactivateQueue(
+                queueId,
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
+        );
         return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/queues/{queueId}")
     public ResponseEntity<Void> deleteQueue(@PathVariable UUID queueId) {
-        queueService.deleteQueue(queueId, authenticatedUser.getUserId());
+        queueService.deleteQueue(
+                queueId,
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
+        );
         return ResponseEntity.noContent().build();
     }
 

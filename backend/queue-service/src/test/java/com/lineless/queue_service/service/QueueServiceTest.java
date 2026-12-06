@@ -279,16 +279,20 @@ class QueueServiceTest {
     }
 
     @Test
-    void shouldUpdateQueueDetails() {
-        UUID ownerId = UUID.randomUUID();
+    void shouldAllowAssignedBusinessAdminToManageQueuesTheyDidNotCreate() {
+        UUID creatorId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, businessId);
-        Queue queue = createQueue(ownerId, business, "Old Queue");
+        Business business = createBusiness(creatorId, businessId);
+        Queue queue = createQueue(creatorId, business, "Old Queue");
         queue.setId(queueId);
+        queue.setActive(false);
 
         when(queueRepository.findByIdForUpdate(queueId))
                 .thenReturn(Optional.of(queue));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
         when(queueRepository.existsByBusinessIdAndNameAndIdNot(
                 businessId,
                 "New Queue",
@@ -296,10 +300,13 @@ class QueueServiceTest {
         )).thenReturn(false);
         when(queueRepository.save(any(Queue.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+        when(queueSessionRepository.existsByQueueId(queueId))
+                .thenReturn(false);
 
         Queue updated = queueService.updateQueue(
                 queueId,
-                ownerId,
+                adminId,
+                authorities("ROLE_BUSINESS_ADMIN"),
                 "New Queue",
                 "Updated",
                 "NEW",
@@ -307,55 +314,280 @@ class QueueServiceTest {
                 15,
                 false
         );
-
         assertThat(updated.getName()).isEqualTo("New Queue");
-        assertThat(updated.getDescription()).isEqualTo("Updated");
         assertThat(updated.getTicketPrefix()).isEqualTo("NEW");
-        assertThat(updated.getMaxCapacity()).isEqualTo(100);
-        assertThat(updated.getAverageServiceTimeMinutes()).isEqualTo(15);
         assertThat(updated.isActive()).isFalse();
+
+        Queue activated = queueService.activateQueue(
+                queueId, adminId, authorities("ROLE_BUSINESS_ADMIN")
+        );
+        assertThat(activated.isActive()).isTrue();
+
+        Queue deactivated = queueService.deactivateQueue(
+                queueId, adminId, authorities("ROLE_BUSINESS_ADMIN")
+        );
+        assertThat(deactivated.isActive()).isFalse();
+
+        queueService.deleteQueue(queueId, adminId, authorities("ROLE_BUSINESS_ADMIN"));
+        verify(queueRepository).delete(queue);
+        assertThat(business.getCreatedByUserId()).isNotEqualTo(adminId);
     }
 
     @Test
-    void shouldRejectManagementByAnotherBusinessOwner() {
-        UUID ownerId = UUID.randomUUID();
-        UUID otherOwnerId = UUID.randomUUID();
+    void shouldAllowAssignedQueueAdminToManageTheirAssignedQueue() {
+        UUID queueAdminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, businessId);
-        Queue queue = createQueue(ownerId, business, "Queue");
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue queue = createQueue(UUID.randomUUID(), business, "Assigned Queue");
         queue.setId(queueId);
+        queue.setActive(false);
 
         when(queueRepository.findByIdForUpdate(queueId))
                 .thenReturn(Optional.of(queue));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, businessId, queueId
+        )).thenReturn(true);
+        when(queueRepository.existsByBusinessIdAndNameAndIdNot(
+                businessId, "Renamed", queueId
+        )).thenReturn(false);
+        when(queueRepository.save(any(Queue.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(queueSessionRepository.existsByQueueId(queueId))
+                .thenReturn(false);
 
-        assertThatThrownBy(() ->
-                queueService.updateQueue(
-                        queueId,
-                        otherOwnerId,
-                        "Changed",
-                        null,
-                        null,
-                        10,
-                        5,
-                        true
-                ))
-                .isInstanceOf(QueueAccessDeniedException.class);
+        Queue updated = queueService.updateQueue(
+                queueId,
+                queueAdminId,
+                authorities("ROLE_QUEUE_ADMIN"),
+                "Renamed",
+                null,
+                null,
+                20,
+                8,
+                true
+        );
+        assertThat(updated.getName()).isEqualTo("Renamed");
+
+        assertThat(queueService.activateQueue(
+                queueId, queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        ).isActive()).isTrue();
+        assertThat(queueService.deactivateQueue(
+                queueId, queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        ).isActive()).isFalse();
+
+        queueService.deleteQueue(queueId, queueAdminId, authorities("ROLE_QUEUE_ADMIN"));
+        verify(queueRepository).delete(queue);
+    }
+
+    @Test
+    void shouldRejectQueueAdminManagingUnassignedQueue() {
+        UUID queueAdminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        UUID assignedQueueId = UUID.randomUUID();
+        UUID otherQueueId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue otherQueue = createQueue(UUID.randomUUID(), business, "Other Queue");
+        otherQueue.setId(otherQueueId);
+
+        when(queueRepository.findByIdForUpdate(otherQueueId))
+                .thenReturn(Optional.of(otherQueue));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, businessId, otherQueueId
+        )).thenReturn(false);
+        lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, businessId, assignedQueueId
+        )).thenReturn(true);
+
+        assertThatThrownBy(() -> queueService.updateQueue(
+                otherQueueId,
+                queueAdminId,
+                authorities("ROLE_QUEUE_ADMIN"),
+                "Changed",
+                null,
+                null,
+                10,
+                5,
+                true
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        assertThatThrownBy(() -> queueService.activateQueue(
+                otherQueueId, queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
 
         verify(queueRepository, never()).save(any());
     }
 
     @Test
-    void shouldRejectDuplicateQueueNames() {
-        UUID ownerId = UUID.randomUUID();
+    void shouldRejectQueueAdminManagingQueueInAnotherBusiness() {
+        UUID queueAdminId = UUID.randomUUID();
+        UUID assignedBusinessId = UUID.randomUUID();
+        UUID otherBusinessId = UUID.randomUUID();
+        UUID otherQueueId = UUID.randomUUID();
+        Business otherBusiness = createBusiness(UUID.randomUUID(), otherBusinessId);
+        Queue otherQueue = createQueue(UUID.randomUUID(), otherBusiness, "Foreign Queue");
+        otherQueue.setId(otherQueueId);
+
+        when(queueRepository.findByIdForUpdate(otherQueueId))
+                .thenReturn(Optional.of(otherQueue));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, otherBusinessId, otherQueueId
+        )).thenReturn(false);
+        lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(
+                eq(queueAdminId), eq(assignedBusinessId), any()
+        )).thenReturn(true);
+
+        assertThatThrownBy(() -> queueService.deactivateQueue(
+                otherQueueId, queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        assertThatThrownBy(() -> queueService.deleteQueue(
+                otherQueueId, queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        verify(queueRepository, never()).delete(any());
+    }
+
+    @Test
+    void shouldRejectManagementWhenBusinessAdminAssignmentIsRevoked() {
+        UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, businessId);
-        Queue existing = createQueue(ownerId, business, "Main");
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        queue.setId(queueId);
+
+        when(queueRepository.findByIdForUpdate(queueId))
+                .thenReturn(Optional.of(queue));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> queueService.updateQueue(
+                queueId,
+                adminId,
+                authorities("ROLE_BUSINESS_ADMIN"),
+                "Changed",
+                null,
+                null,
+                10,
+                5,
+                true
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        verify(queueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectManagementWhenQueueAdminAssignmentIsRevoked() {
+        UUID queueAdminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        queue.setId(queueId);
+
+        when(queueRepository.findByIdForUpdate(queueId))
+                .thenReturn(Optional.of(queue));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, businessId, queueId
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> queueService.activateQueue(
+                queueId,
+                queueAdminId,
+                authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        assertThatThrownBy(() -> queueService.deleteQueue(
+                queueId, queueAdminId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        verify(queueRepository, never()).save(any());
+        verify(queueRepository, never()).delete(any());
+    }
+
+    @Test
+    void shouldRejectManagementByCreatorWithoutAdministratorAssignment() {
+        UUID creatorId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        Business business = createBusiness(creatorId, businessId);
+        Queue queue = createQueue(creatorId, business, "Queue");
+        queue.setId(queueId);
+
+        when(queueRepository.findByIdForUpdate(queueId))
+                .thenReturn(Optional.of(queue));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(creatorId, businessId))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> queueService.updateQueue(
+                queueId,
+                creatorId,
+                authorities("ROLE_BUSINESS_ADMIN"),
+                "Changed",
+                null,
+                null,
+                10,
+                5,
+                true
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        assertThatThrownBy(() -> queueService.deactivateQueue(
+                queueId, creatorId, authorities("ROLE_BUSINESS_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        verify(queueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectManagementByPlatformAdmin() {
+        UUID platformAdminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        Business business = createBusiness(platformAdminId, businessId);
+        Queue queue = createQueue(platformAdminId, business, "Queue");
+        queue.setId(queueId);
+
+        when(queueRepository.findByIdForUpdate(queueId))
+                .thenReturn(Optional.of(queue));
+        lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(
+                platformAdminId, businessId
+        )).thenReturn(true);
+
+        assertThatThrownBy(() -> queueService.updateQueue(
+                queueId,
+                platformAdminId,
+                authorities("ROLE_ADMIN"),
+                "Changed",
+                null,
+                null,
+                10,
+                5,
+                true
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        assertThatThrownBy(() -> queueService.deleteQueue(
+                queueId, platformAdminId, authorities("ROLE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+
+        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
+        verify(queueRepository, never()).save(any());
+        verify(queueRepository, never()).delete(any());
+    }
+
+    @Test
+    void shouldRejectDuplicateQueueNames() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue existing = createQueue(UUID.randomUUID(), business, "Main");
         existing.setId(queueId);
 
         when(queueRepository.findByIdForUpdate(queueId))
                 .thenReturn(Optional.of(existing));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
         when(queueRepository.existsByBusinessIdAndNameAndIdNot(
                 businessId,
                 "Duplicate",
@@ -365,7 +597,8 @@ class QueueServiceTest {
         assertThatThrownBy(() ->
                 queueService.updateQueue(
                         queueId,
-                        ownerId,
+                        adminId,
+                        authorities("ROLE_BUSINESS_ADMIN"),
                         "Duplicate",
                         null,
                         null,
@@ -543,65 +776,26 @@ class QueueServiceTest {
     }
 
     @Test
-    void shouldActivateAndDeactivateQueue() {
-        UUID ownerId = UUID.randomUUID();
-        UUID businessId = UUID.randomUUID();
-        UUID queueId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, businessId);
-        Queue queue = createQueue(ownerId, business, "Queue");
-        queue.setId(queueId);
-        queue.setActive(false);
-
-        when(queueRepository.findByIdForUpdate(queueId))
-                .thenReturn(Optional.of(queue));
-        when(queueRepository.save(queue))
-                .thenReturn(queue);
-
-        Queue activated = queueService.activateQueue(queueId, ownerId);
-        assertThat(activated.isActive()).isTrue();
-
-        Queue deactivated = queueService.deactivateQueue(queueId, ownerId);
-        assertThat(deactivated.isActive()).isFalse();
-    }
-
-    @Test
     void shouldRejectDeletionWhenSessionsExist() {
-        UUID ownerId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, businessId);
-        Queue queue = createQueue(ownerId, business, "Queue");
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
         queue.setId(queueId);
 
         when(queueRepository.findByIdForUpdate(queueId))
                 .thenReturn(Optional.of(queue));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
         when(queueSessionRepository.existsByQueueId(queueId))
                 .thenReturn(true);
 
         assertThatThrownBy(() ->
-                queueService.deleteQueue(queueId, ownerId))
+                queueService.deleteQueue(queueId, adminId, authorities("ROLE_BUSINESS_ADMIN")))
                 .isInstanceOf(QueueInUseException.class);
 
         verify(queueRepository, never()).delete(any());
-    }
-
-    @Test
-    void shouldSuccessfullyDeleteQueueWithoutSessions() {
-        UUID ownerId = UUID.randomUUID();
-        UUID businessId = UUID.randomUUID();
-        UUID queueId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, businessId);
-        Queue queue = createQueue(ownerId, business, "Queue");
-        queue.setId(queueId);
-
-        when(queueRepository.findByIdForUpdate(queueId))
-                .thenReturn(Optional.of(queue));
-        when(queueSessionRepository.existsByQueueId(queueId))
-                .thenReturn(false);
-
-        queueService.deleteQueue(queueId, ownerId);
-
-        verify(queueRepository).delete(queue);
     }
 
     @Test

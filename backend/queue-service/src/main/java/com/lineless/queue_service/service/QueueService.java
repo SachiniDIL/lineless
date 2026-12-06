@@ -75,7 +75,8 @@ public class QueueService {
     @Transactional
     public Queue updateQueue(
             UUID queueId,
-            UUID actingOwnerUserId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities,
             String name,
             String description,
             String ticketPrefix,
@@ -83,10 +84,10 @@ public class QueueService {
             int averageServiceTimeMinutes,
             boolean isActive
     ) {
-        validateOwner(actingOwnerUserId);
+        validateOwner(actingUserId);
         validateQueueDetails(name, ticketPrefix, maxCapacity, averageServiceTimeMinutes);
 
-        Queue queue = findManagedQueueForUpdate(queueId, actingOwnerUserId);
+        Queue queue = findManagedQueueForUpdate(queueId, actingUserId, authorities);
         String normalizedName = name.trim();
         UUID businessId = queue.getBusiness().getId();
 
@@ -146,22 +147,34 @@ public class QueueService {
     }
 
     @Transactional
-    public Queue activateQueue(UUID queueId, UUID actingOwnerUserId) {
-        Queue queue = findManagedQueueForUpdate(queueId, actingOwnerUserId);
+    public Queue activateQueue(
+            UUID queueId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        Queue queue = findManagedQueueForUpdate(queueId, actingUserId, authorities);
         queue.setActive(true);
         return queueRepository.save(queue);
     }
 
     @Transactional
-    public Queue deactivateQueue(UUID queueId, UUID actingOwnerUserId) {
-        Queue queue = findManagedQueueForUpdate(queueId, actingOwnerUserId);
+    public Queue deactivateQueue(
+            UUID queueId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        Queue queue = findManagedQueueForUpdate(queueId, actingUserId, authorities);
         queue.setActive(false);
         return queueRepository.save(queue);
     }
 
     @Transactional
-    public void deleteQueue(UUID queueId, UUID actingOwnerUserId) {
-        Queue queue = findManagedQueueForUpdate(queueId, actingOwnerUserId);
+    public void deleteQueue(
+            UUID queueId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        Queue queue = findManagedQueueForUpdate(queueId, actingUserId, authorities);
 
         if (queueSessionRepository.existsByQueueId(queueId)) {
             throw new QueueInUseException(queueId);
@@ -183,17 +196,24 @@ public class QueueService {
         return queue;
     }
 
-    private Queue findManagedQueueForUpdate(UUID queueId, UUID actingOwnerUserId) {
-        validateOwner(actingOwnerUserId);
+    private Queue findManagedQueueForUpdate(
+            UUID queueId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        validateOwner(actingUserId);
         Queue queue = queueRepository.findByIdForUpdate(
                         requireId(queueId, "queue ID")
                 )
                 .orElseThrow(() -> new QueueNotFoundException(queueId));
 
-        Business business = queue.getBusiness();
-        if (!business.getCreatedByUserId().equals(actingOwnerUserId)) {
-            throw new QueueAccessDeniedException(queueId);
-        }
+        UUID businessId = queue.getBusiness().getId();
+        administratorAuthorizationService.requireQueueManagement(
+                actingUserId,
+                authorities,
+                businessId,
+                queueId
+        );
 
         return queue;
     }
