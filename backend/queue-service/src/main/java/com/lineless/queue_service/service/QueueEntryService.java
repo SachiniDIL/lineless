@@ -2,7 +2,6 @@ package com.lineless.queue_service.service;
 
 import com.lineless.queue_service.dto.responses.MyQueueEntryResponse;
 import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
-import com.lineless.queue_service.dto.responses.SessionQueueEntryResponse;
 import com.lineless.queue_service.entity.*;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
@@ -449,15 +448,6 @@ public class QueueEntryService {
     }
 
     @Transactional(readOnly = true)
-    public QueueSessionSummaryResponse getSessionSummary(UUID sessionId) {
-        requireId(sessionId, "session ID");
-
-        QueueSession session = queueSessionRepository.findById(sessionId)
-                .orElseThrow(() -> sessionNotFound(sessionId));
-        return createSessionSummary(sessionId, session);
-    }
-
-    @Transactional(readOnly = true)
     public QueueSessionSummaryResponse getSessionSummaryVisibleToUser(
             UUID sessionId,
             UUID userId
@@ -519,31 +509,6 @@ public class QueueEntryService {
                 .stream()
                 .map(entry -> new MyQueueEntryResponse(
                         entry.getId(),
-                        entry.getTicketNumber(),
-                        entry.getTicketCode(),
-                        entry.getStatus(),
-                        entry.getJoinedAt(),
-                        entry.getCalledAt(),
-                        entry.getCompletedAt()
-                ))
-                .toList();
-    }
-
-    @Transactional(readOnly = true)
-    public List<SessionQueueEntryResponse> getSessionEntries(UUID sessionId) {
-        requireId(sessionId, "session ID");
-
-        queueSessionRepository.findById(sessionId)
-                .orElseThrow(() -> new QueueValidationException(
-                        "Queue session not found: " + sessionId,
-                        QueueValidationCategory.NOT_FOUND
-                ));
-
-        return queueEntryRepository.findBySessionIdOrderByTicketNumberAsc(sessionId)
-                .stream()
-                .map(entry -> new SessionQueueEntryResponse(
-                        entry.getId(),
-                        entry.getCustomerUserId(),
                         entry.getTicketNumber(),
                         entry.getTicketCode(),
                         entry.getStatus(),

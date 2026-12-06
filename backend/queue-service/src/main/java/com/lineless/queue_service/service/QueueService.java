@@ -2,10 +2,8 @@ package com.lineless.queue_service.service;
 
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.entity.Queue;
-import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.exception.DuplicateQueueNameException;
-import com.lineless.queue_service.exception.QueueAccessDeniedException;
 import com.lineless.queue_service.exception.QueueInUseException;
 import com.lineless.queue_service.exception.QueueNotFoundException;
 import com.lineless.queue_service.exception.QueueValidationException;
@@ -114,24 +112,6 @@ public class QueueService {
     }
 
     @Transactional(readOnly = true)
-    public Queue getQueueById(UUID queueId) {
-        return queueRepository.findById(requireId(queueId, "queue ID"))
-                .orElseThrow(() -> new QueueNotFoundException(queueId));
-    }
-
-    @Transactional(readOnly = true)
-    public Queue getQueueById(UUID queueId, UUID actingOwnerUserId) {
-        return findManagedQueue(queueId, actingOwnerUserId);
-    }
-
-    @Transactional(readOnly = true)
-    public List<Queue> getQueuesByBusiness(UUID businessId, UUID actingOwnerUserId) {
-        validateOwner(actingOwnerUserId);
-        findOwnedBusiness(businessId, actingOwnerUserId);
-        return queueRepository.findByBusinessId(businessId);
-    }
-
-    @Transactional(readOnly = true)
     public List<Queue> getQueuesVisibleToUser(UUID businessId, UUID userId) {
         Business business = businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
@@ -218,19 +198,6 @@ public class QueueService {
         queueRepository.delete(queue);
     }
 
-    private Queue findManagedQueue(UUID queueId, UUID actingOwnerUserId) {
-        validateOwner(actingOwnerUserId);
-        Queue queue = queueRepository.findById(requireId(queueId, "queue ID"))
-                .orElseThrow(() -> new QueueNotFoundException(queueId));
-
-        Business business = queue.getBusiness();
-        if (!business.getCreatedByUserId().equals(actingOwnerUserId)) {
-            throw new QueueAccessDeniedException(queueId);
-        }
-
-        return queue;
-    }
-
     private Queue findManagedQueueForUpdate(
             UUID queueId,
             UUID actingUserId,
@@ -251,17 +218,6 @@ public class QueueService {
         );
 
         return queue;
-    }
-
-    private Business findOwnedBusiness(UUID businessId, UUID actingOwnerUserId) {
-        Business business = businessRepository.findById(requireId(businessId, "business ID"))
-                .orElseThrow(() -> new BusinessNotFoundException(businessId));
-
-        if (!business.getCreatedByUserId().equals(actingOwnerUserId)) {
-            throw new BusinessAccessDeniedException(businessId);
-        }
-
-        return business;
     }
 
     private void validateOwner(UUID ownerUserId) {

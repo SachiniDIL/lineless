@@ -104,12 +104,6 @@ public class BusinessService {
     }
 
     @Transactional(readOnly = true)
-    public Business getBusinessById(UUID businessId) {
-        return businessRepository.findById(requireId(businessId, "business ID"))
-                .orElseThrow(() -> new BusinessNotFoundException(businessId));
-    }
-
-    @Transactional(readOnly = true)
     public Business getBusinessVisibleToUser(UUID businessId, UUID userId) {
         Business business = businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));

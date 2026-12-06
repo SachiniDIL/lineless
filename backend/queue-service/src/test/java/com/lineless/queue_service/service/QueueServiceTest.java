@@ -658,20 +658,14 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, businessId);
         Queue active = createQueue(ownerId, business, "Active");
-        Queue inactive = createQueue(ownerId, business, "Inactive");
-        inactive.setActive(false);
 
         when(businessRepository.findById(businessId))
                 .thenReturn(Optional.of(business));
-        when(queueRepository.findByBusinessId(businessId))
-                .thenReturn(List.of(active, inactive));
         when(queueRepository.findByBusinessIdAndIsActiveTrue(businessId))
                 .thenReturn(List.of(active));
         when(businessAdminAssignmentRepository.existsActiveAssignment(ownerId, businessId))
                 .thenReturn(true);
 
-        assertThat(queueService.getQueuesByBusiness(businessId, ownerId))
-                .containsExactly(active, inactive);
         assertThat(queueService.getActiveQueuesByBusiness(
                 businessId, ownerId, authorities("ROLE_BUSINESS_ADMIN")
         ))
@@ -939,29 +933,6 @@ class QueueServiceTest {
                 .isInstanceOf(QueueInUseException.class);
 
         verify(queueRepository, never()).delete(any());
-    }
-
-    @Test
-    void shouldFindQueueByIdAndRejectUnknownQueue() {
-        UUID queueId = UUID.randomUUID();
-        Queue queue = createQueue(
-                UUID.randomUUID(),
-                createBusiness(UUID.randomUUID(), UUID.randomUUID()),
-                "Queue"
-        );
-        queue.setId(queueId);
-
-        when(queueRepository.findById(queueId))
-                .thenReturn(Optional.of(queue));
-
-        assertThat(queueService.getQueueById(queueId)).isSameAs(queue);
-
-        UUID unknownId = UUID.randomUUID();
-        when(queueRepository.findById(unknownId))
-                .thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> queueService.getQueueById(unknownId))
-                .isInstanceOf(QueueNotFoundException.class);
     }
 
     private Collection<GrantedAuthority> authorities(String... roles) {

@@ -13,8 +13,6 @@ import java.util.UUID;
 
 public interface QueueEntryRepository extends JpaRepository<QueueEntry, UUID> {
 
-    List<QueueEntry> findBySessionIdOrderByTicketNumberAsc(UUID sessionId);
-
     List<QueueEntry> findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
             UUID sessionId,
             UUID customerUserId
