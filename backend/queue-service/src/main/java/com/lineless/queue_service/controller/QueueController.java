@@ -65,7 +65,11 @@ public class QueueController {
 
     @GetMapping("/businesses/{businessId}/queues/active")
     public List<QueueResponse> getActiveQueuesByBusiness(@PathVariable UUID businessId) {
-        return queueService.getActiveQueuesByBusiness(businessId, authenticatedUser.getUserId())
+        return queueService.getActiveQueuesByBusiness(
+                        businessId,
+                        authenticatedUser.getUserId(),
+                        authenticatedUser.getAuthorities()
+                )
                 .stream()
                 .map(QueueController::toResponse)
                 .toList();

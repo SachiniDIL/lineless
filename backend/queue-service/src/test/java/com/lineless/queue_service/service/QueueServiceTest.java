@@ -52,6 +52,8 @@ class QueueServiceTest {
         queueService = new QueueService(
                 queueRepository,
                 businessRepository,
+                businessAdminAssignmentRepository,
+                queueAdminAssignmentRepository,
                 queueSessionRepository,
                 new AdministratorAuthorizationService(
                         businessAdminAssignmentRepository,
@@ -665,11 +667,152 @@ class QueueServiceTest {
                 .thenReturn(List.of(active, inactive));
         when(queueRepository.findByBusinessIdAndIsActiveTrue(businessId))
                 .thenReturn(List.of(active));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(ownerId, businessId))
+                .thenReturn(true);
 
         assertThat(queueService.getQueuesByBusiness(businessId, ownerId))
                 .containsExactly(active, inactive);
-        assertThat(queueService.getActiveQueuesByBusiness(businessId, ownerId))
+        assertThat(queueService.getActiveQueuesByBusiness(
+                businessId, ownerId, authorities("ROLE_BUSINESS_ADMIN")
+        ))
                 .containsExactly(active);
+    }
+
+    @Test
+    void shouldListAllActiveQueuesForAssignedBusinessAdminWhoDidNotCreateBusiness() {
+        UUID creatorId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(creatorId, businessId);
+        Queue firstQueue = createQueue(creatorId, business, "First");
+        Queue secondQueue = createQueue(creatorId, business, "Second");
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
+        when(queueRepository.findByBusinessIdAndIsActiveTrue(businessId))
+                .thenReturn(List.of(firstQueue, secondQueue));
+
+        assertThat(queueService.getActiveQueuesByBusiness(
+                businessId, adminId, authorities("ROLE_BUSINESS_ADMIN")
+        )).containsExactly(firstQueue, secondQueue);
+    }
+
+    @Test
+    void shouldDenyBusinessAdminWithoutActiveAssignmentEvenWhenTheyCreatedBusiness() {
+        UUID creatorId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(creatorId, businessId);
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(creatorId, businessId))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> queueService.getActiveQueuesByBusiness(
+                businessId, creatorId, authorities("ROLE_BUSINESS_ADMIN")
+        )).isInstanceOf(BusinessAccessDeniedException.class);
+        verify(queueRepository, never()).findByBusinessIdAndIsActiveTrue(any());
+    }
+
+    @Test
+    void shouldListOnlyActiveAssignedQueuesForQueueAdmin() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue assignedQueue = createQueue(UUID.randomUUID(), business, "Assigned");
+        List<UUID> assignedQueueIds = List.of(UUID.randomUUID(), UUID.randomUUID());
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                adminId, businessId
+        )).thenReturn(assignedQueueIds);
+        when(queueRepository.findByBusinessIdAndIdInAndIsActiveTrue(
+                businessId, assignedQueueIds
+        )).thenReturn(List.of(assignedQueue));
+
+        assertThat(queueService.getActiveQueuesByBusiness(
+                businessId, adminId, authorities("ROLE_QUEUE_ADMIN")
+        )).containsExactly(assignedQueue);
+        verify(queueRepository).findByBusinessIdAndIdInAndIsActiveTrue(
+                businessId, assignedQueueIds
+        );
+        verify(queueRepository, never()).findByBusinessIdAndIsActiveTrue(any());
+    }
+
+    @Test
+    void shouldReturnEmptyListWhenQueueAdminHasNoActiveQueueAssignments() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        when(businessRepository.findById(businessId))
+                .thenReturn(Optional.of(createBusiness(UUID.randomUUID(), businessId)));
+        when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                adminId, businessId
+        )).thenReturn(List.of());
+
+        assertThat(queueService.getActiveQueuesByBusiness(
+                businessId, adminId, authorities("ROLE_QUEUE_ADMIN")
+        )).isEmpty();
+        verify(queueRepository, never()).findByBusinessIdAndIdInAndIsActiveTrue(any(), anyList());
+    }
+
+    @Test
+    void shouldDenyCreatorAndPlatformAdminWithoutAdministratorRoleAndAssignment() {
+        UUID creatorId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        when(businessRepository.findById(businessId))
+                .thenReturn(Optional.of(createBusiness(creatorId, businessId)));
+
+        assertThatThrownBy(() -> queueService.getActiveQueuesByBusiness(
+                businessId, creatorId, authorities("ROLE_USER")
+        )).isInstanceOf(BusinessAccessDeniedException.class);
+        assertThatThrownBy(() -> queueService.getActiveQueuesByBusiness(
+                businessId, creatorId, authorities("ROLE_ADMIN")
+        )).isInstanceOf(BusinessAccessDeniedException.class);
+        verifyNoInteractions(queueAdminAssignmentRepository);
+    }
+
+    @Test
+    void shouldPreferBusinessAdminAssignmentWhenUserHasBothRoles() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue activeQueue = createQueue(adminId, business, "All queues");
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
+        when(queueRepository.findByBusinessIdAndIsActiveTrue(businessId))
+                .thenReturn(List.of(activeQueue));
+
+        assertThat(queueService.getActiveQueuesByBusiness(
+                businessId,
+                adminId,
+                authorities("ROLE_BUSINESS_ADMIN", "ROLE_QUEUE_ADMIN")
+        )).containsExactly(activeQueue);
+        verifyNoInteractions(queueAdminAssignmentRepository);
+    }
+
+    @Test
+    void shouldUseQueueAdminPathWhenDualRoleUserHasNoBusinessAdminAssignment() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue assignedQueue = createQueue(adminId, business, "Assigned");
+        List<UUID> assignedQueueIds = List.of(UUID.randomUUID());
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(false);
+        when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                adminId, businessId
+        )).thenReturn(assignedQueueIds);
+        when(queueRepository.findByBusinessIdAndIdInAndIsActiveTrue(
+                businessId, assignedQueueIds
+        )).thenReturn(List.of(assignedQueue));
+
+        assertThat(queueService.getActiveQueuesByBusiness(
+                businessId,
+                adminId,
+                authorities("ROLE_BUSINESS_ADMIN", "ROLE_QUEUE_ADMIN")
+        )).containsExactly(assignedQueue);
     }
 
     @Test

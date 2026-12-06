@@ -43,6 +43,14 @@ public class AdministratorAuthorizationService {
         }
     }
 
+    public void requireQueueAdminRole(
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        if (!hasAuthority(authorities, ROLE_QUEUE_ADMIN)) {
+            throw new BusinessAccessDeniedException();
+        }
+    }
+
     public void requireQueueAdmin(
             UUID userId,
             Collection<? extends GrantedAuthority> authorities,

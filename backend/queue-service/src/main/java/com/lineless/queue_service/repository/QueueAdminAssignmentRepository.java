@@ -28,6 +28,21 @@ public interface QueueAdminAssignmentRepository extends JpaRepository<QueueAdmin
     );
 
     @Query("""
+            select distinct assignment.queueId
+            from QueueAdminAssignment assignment
+            join assignment.queueAdminBusinessAssignment businessAssignment
+            where businessAssignment.adminUserId = :adminUserId
+              and businessAssignment.business.id = :businessId
+              and businessAssignment.revokedAt is null
+              and assignment.businessId = :businessId
+              and assignment.revokedAt is null
+            """)
+    List<UUID> findActiveQueueIdsForUserAndBusiness(
+            @Param("adminUserId") UUID adminUserId,
+            @Param("businessId") UUID businessId
+    );
+
+    @Query("""
             select assignment
             from QueueAdminAssignment assignment
             join fetch assignment.queueAdminBusinessAssignment businessAssignment

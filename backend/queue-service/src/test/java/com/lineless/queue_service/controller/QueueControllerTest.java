@@ -160,17 +160,41 @@ class QueueControllerTest {
     void shouldListActiveQueuesUsingAuthenticatedUserId() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
+        SimpleGrantedAuthority queueAdmin = new SimpleGrantedAuthority("ROLE_QUEUE_ADMIN");
         Queue queue = createQueue(businessId, "Active Queue", true);
-        when(queueService.getActiveQueuesByBusiness(businessId, userId)).thenReturn(List.of(queue));
+        when(queueService.getActiveQueuesByBusiness(
+                businessId, userId, List.of(queueAdmin)
+        )).thenReturn(List.of(queue));
 
         mockMvc.perform(get("/api/v1/businesses/{businessId}/queues/active", businessId)
                         .with(jwt().jwt(token -> token.subject(userId.toString()))
-                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                                .authorities(queueAdmin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].name").value("Active Queue"));
 
-        verify(queueService).getActiveQueuesByBusiness(businessId, userId);
+        verify(queueService).getActiveQueuesByBusiness(
+                businessId, userId, List.of(queueAdmin)
+        );
+    }
+
+    @Test
+    void shouldReturnForbiddenWhenActiveQueueListingIsUnauthorized() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        SimpleGrantedAuthority platformAdmin = new SimpleGrantedAuthority("ROLE_ADMIN");
+        when(queueService.getActiveQueuesByBusiness(
+                businessId, userId, List.of(platformAdmin)
+        )).thenThrow(new BusinessAccessDeniedException(businessId));
+
+        mockMvc.perform(get("/api/v1/businesses/{businessId}/queues/active", businessId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(platformAdmin)))
+                .andExpect(status().isForbidden());
+
+        verify(queueService).getActiveQueuesByBusiness(
+                businessId, userId, List.of(platformAdmin)
+        );
     }
 
     @Test

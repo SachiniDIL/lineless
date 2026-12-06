@@ -9,7 +9,9 @@ import com.lineless.queue_service.exception.QueueAccessDeniedException;
 import com.lineless.queue_service.exception.QueueInUseException;
 import com.lineless.queue_service.exception.QueueNotFoundException;
 import com.lineless.queue_service.exception.QueueValidationException;
+import com.lineless.queue_service.repository.BusinessAdminAssignmentRepository;
 import com.lineless.queue_service.repository.BusinessRepository;
+import com.lineless.queue_service.repository.QueueAdminAssignmentRepository;
 import com.lineless.queue_service.repository.QueueRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +30,8 @@ public class QueueService {
 
     private final QueueRepository queueRepository;
     private final BusinessRepository businessRepository;
+    private final BusinessAdminAssignmentRepository businessAdminAssignmentRepository;
+    private final QueueAdminAssignmentRepository queueAdminAssignmentRepository;
     private final QueueSessionRepository queueSessionRepository;
     private final AdministratorAuthorizationService administratorAuthorizationService;
 
@@ -140,10 +144,41 @@ public class QueueService {
     }
 
     @Transactional(readOnly = true)
-    public List<Queue> getActiveQueuesByBusiness(UUID businessId, UUID actingOwnerUserId) {
-        validateOwner(actingOwnerUserId);
-        findOwnedBusiness(businessId, actingOwnerUserId);
-        return queueRepository.findByBusinessIdAndIsActiveTrue(businessId);
+    public List<Queue> getActiveQueuesByBusiness(
+            UUID businessId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        validateOwner(actingUserId);
+        businessRepository.findById(requireId(businessId, "business ID"))
+                .orElseThrow(() -> new BusinessNotFoundException(businessId));
+
+        if (hasAuthority(authorities, "ROLE_BUSINESS_ADMIN")
+                && businessAdminAssignmentRepository.existsActiveAssignment(
+                        actingUserId,
+                        businessId
+                )) {
+            administratorAuthorizationService.requireBusinessAdmin(
+                    actingUserId,
+                    authorities,
+                    businessId
+            );
+            return queueRepository.findByBusinessIdAndIsActiveTrue(businessId);
+        }
+
+        administratorAuthorizationService.requireQueueAdminRole(authorities);
+        List<UUID> assignedQueueIds =
+                queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                        actingUserId,
+                        businessId
+                );
+        if (assignedQueueIds.isEmpty()) {
+            return List.of();
+        }
+        return queueRepository.findByBusinessIdAndIdInAndIsActiveTrue(
+                businessId,
+                assignedQueueIds
+        );
     }
 
     @Transactional
@@ -233,6 +268,15 @@ public class QueueService {
         if (ownerUserId == null) {
             throw new QueueValidationException("owner user ID is required");
         }
+    }
+
+    private boolean hasAuthority(
+            Collection<? extends GrantedAuthority> authorities,
+            String expectedAuthority
+    ) {
+        return authorities != null
+                && authorities.stream()
+                .anyMatch(authority -> expectedAuthority.equals(authority.getAuthority()));
     }
 
     private UUID requireId(UUID id, String fieldName) {

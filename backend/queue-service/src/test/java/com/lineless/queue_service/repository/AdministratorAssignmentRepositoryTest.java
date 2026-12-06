@@ -153,6 +153,63 @@ class AdministratorAssignmentRepositoryTest extends AbstractRepositoryTest {
                 .doesNotContain(child.getId());
     }
 
+    @Test
+    void shouldFindOnlyActiveAssignedQueueIdsScopedToBusinessAndActiveParent() {
+        UUID adminUserId = UUID.randomUUID();
+        Business business = createBusiness();
+        Business otherBusiness = createBusiness();
+        Queue activeQueue = createQueue(business);
+        Queue revokedChildQueue = createQueue(business);
+        Queue revokedParentQueue = createQueue(business);
+        createQueue(business);
+        Queue otherAdminQueue = createQueue(business);
+        Queue otherBusinessQueue = createQueue(otherBusiness);
+
+        QueueAdminBusinessAssignment revokedParent = createQueueAdminBusinessAssignment(
+                business, adminUserId
+        );
+        createQueueAdminAssignment(revokedParent, business, revokedParentQueue);
+        revoke(revokedParent);
+
+        QueueAdminBusinessAssignment activeParent = createQueueAdminBusinessAssignment(
+                business, adminUserId
+        );
+        createQueueAdminAssignment(activeParent, business, activeQueue);
+        QueueAdminAssignment revokedChild = createQueueAdminAssignment(
+                activeParent, business, revokedChildQueue
+        );
+        revoke(revokedChild);
+
+        QueueAdminBusinessAssignment otherBusinessParent = createQueueAdminBusinessAssignment(
+                otherBusiness, UUID.randomUUID()
+        );
+        createQueueAdminAssignment(otherBusinessParent, otherBusiness, otherBusinessQueue);
+        QueueAdminBusinessAssignment otherAdminParent = createQueueAdminBusinessAssignment(
+                business, UUID.randomUUID()
+        );
+        createQueueAdminAssignment(otherAdminParent, business, otherAdminQueue);
+
+        assertThat(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                adminUserId, business.getId()
+        )).containsExactly(activeQueue.getId());
+    }
+
+    @Test
+    void shouldFindOnlyActiveQueuesForBusinessAmongAssignedQueueIds() {
+        Business business = createBusiness();
+        Business otherBusiness = createBusiness();
+        Queue activeQueue = createQueue(business);
+        Queue inactiveQueue = createQueue(business);
+        inactiveQueue.setActive(false);
+        queueRepository.saveAndFlush(inactiveQueue);
+        Queue otherBusinessQueue = createQueue(otherBusiness);
+
+        assertThat(queueRepository.findByBusinessIdAndIdInAndIsActiveTrue(
+                business.getId(),
+                List.of(activeQueue.getId(), inactiveQueue.getId(), otherBusinessQueue.getId())
+        )).extracting(Queue::getId).containsExactly(activeQueue.getId());
+    }
+
     private Business createBusiness() {
         Business business = BeanUtils.instantiateClass(Business.class);
         business.setCreatedByUserId(UUID.randomUUID());
