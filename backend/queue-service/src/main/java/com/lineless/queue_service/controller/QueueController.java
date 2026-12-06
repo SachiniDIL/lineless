@@ -40,6 +40,7 @@ public class QueueController {
         Queue queue = queueService.createQueue(
                 businessId,
                 authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities(),
                 request.getName(),
                 request.getDescription(),
                 request.getTicketPrefix(),

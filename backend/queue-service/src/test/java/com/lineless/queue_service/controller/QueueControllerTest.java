@@ -3,6 +3,7 @@ package com.lineless.queue_service.controller;
 import com.lineless.queue_service.config.SecurityConfig;
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.entity.Queue;
+import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.security.AuthenticatedUser;
 import com.lineless.queue_service.service.QueueService;
 import org.junit.jupiter.api.Test;
@@ -51,18 +52,20 @@ class QueueControllerTest {
     private JwtDecoder jwtDecoder;
 
     @Test
-    void shouldCreateQueueUsingAuthenticatedUserId() throws Exception {
+    void shouldCreateQueueUsingAuthenticatedUserIdAndAuthorities() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
         Queue queue = createQueue(businessId, "Main Queue", true);
         when(queueService.createQueue(
-                eq(businessId), eq(userId), eq("Main Queue"), isNull(), isNull(),
+                eq(businessId), eq(userId), eq(List.of(businessAdmin)),
+                eq("Main Queue"), isNull(), isNull(),
                 eq(25), eq(10), eq(true)
         )).thenReturn(queue);
 
         mockMvc.perform(post("/api/v1/businesses/{businessId}/queues", businessId)
                         .with(jwt().jwt(token -> token.subject(userId.toString()))
-                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                                .authorities(businessAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Main Queue","maxCapacity":25,"averageServiceTimeMinutes":10}
@@ -76,7 +79,34 @@ class QueueControllerTest {
                 .andExpect(jsonPath("$.isActive").value(true));
 
         verify(queueService).createQueue(
-                businessId, userId, "Main Queue", null, null, 25, 10, true
+                businessId, userId, List.of(businessAdmin),
+                "Main Queue", null, null, 25, 10, true
+        );
+    }
+
+    @Test
+    void shouldReturnForbiddenWhenCreateQueueIsUnauthorized() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        when(queueService.createQueue(
+                eq(businessId), eq(userId), eq(List.of(businessAdmin)),
+                eq("Main Queue"), isNull(), isNull(),
+                eq(25), eq(10), eq(true)
+        )).thenThrow(new BusinessAccessDeniedException(businessId));
+
+        mockMvc.perform(post("/api/v1/businesses/{businessId}/queues", businessId)
+                        .with(jwt().jwt(token -> token.subject(userId.toString()))
+                                .authorities(businessAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Main Queue","maxCapacity":25,"averageServiceTimeMinutes":10}
+                                """))
+                .andExpect(status().isForbidden());
+
+        verify(queueService).createQueue(
+                businessId, userId, List.of(businessAdmin),
+                "Main Queue", null, null, 25, 10, true
         );
     }
 
@@ -84,7 +114,7 @@ class QueueControllerTest {
     void shouldRejectInvalidCreateRequestBeforeCallingService() throws Exception {
         mockMvc.perform(post("/api/v1/businesses/{businessId}/queues", UUID.randomUUID())
                         .with(jwt().jwt(token -> token.subject(UUID.randomUUID().toString()))
-                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                                .authorities(new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\" \",\"maxCapacity\":0}"))
                 .andExpect(status().isBadRequest());

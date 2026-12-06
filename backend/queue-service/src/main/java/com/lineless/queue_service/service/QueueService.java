@@ -14,9 +14,11 @@ import com.lineless.queue_service.repository.QueueRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,11 +29,13 @@ public class QueueService {
     private final QueueRepository queueRepository;
     private final BusinessRepository businessRepository;
     private final QueueSessionRepository queueSessionRepository;
+    private final AdministratorAuthorizationService administratorAuthorizationService;
 
     @Transactional
     public Queue createQueue(
             UUID businessId,
-            UUID actingOwnerUserId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities,
             String name,
             String description,
             String ticketPrefix,
@@ -39,10 +43,17 @@ public class QueueService {
             int averageServiceTimeMinutes,
             boolean isActive
     ) {
-        validateOwner(actingOwnerUserId);
+        validateOwner(actingUserId);
         validateQueueDetails(name, ticketPrefix, maxCapacity, averageServiceTimeMinutes);
 
-        Business business = findOwnedBusiness(businessId, actingOwnerUserId);
+        Business business = businessRepository.findById(requireId(businessId, "business ID"))
+                .orElseThrow(() -> new BusinessNotFoundException(businessId));
+        administratorAuthorizationService.requireBusinessManagement(
+                actingUserId,
+                authorities,
+                businessId
+        );
+
         String normalizedName = name.trim();
 
         if (queueRepository.existsByBusinessIdAndName(businessId, normalizedName)) {

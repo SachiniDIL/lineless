@@ -3,7 +3,9 @@ package com.lineless.queue_service.service;
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.entity.Queue;
 import com.lineless.queue_service.exception.*;
+import com.lineless.queue_service.repository.BusinessAdminAssignmentRepository;
 import com.lineless.queue_service.repository.BusinessRepository;
+import com.lineless.queue_service.repository.QueueAdminAssignmentRepository;
 import com.lineless.queue_service.repository.QueueRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,7 +14,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +39,12 @@ class QueueServiceTest {
     @Mock
     private QueueSessionRepository queueSessionRepository;
 
+    @Mock
+    private BusinessAdminAssignmentRepository businessAdminAssignmentRepository;
+
+    @Mock
+    private QueueAdminAssignmentRepository queueAdminAssignmentRepository;
+
     private QueueService queueService;
 
     @BeforeEach
@@ -41,18 +52,25 @@ class QueueServiceTest {
         queueService = new QueueService(
                 queueRepository,
                 businessRepository,
-                queueSessionRepository
+                queueSessionRepository,
+                new AdministratorAuthorizationService(
+                        businessAdminAssignmentRepository,
+                        queueAdminAssignmentRepository
+                )
         );
     }
 
     @Test
-    void shouldCreateQueue() {
-        UUID ownerId = UUID.randomUUID();
+    void shouldCreateQueueForAssignedBusinessAdminEvenWhenTheyDidNotCreateBusiness() {
+        UUID creatorId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, businessId);
+        Business business = createBusiness(creatorId, businessId);
 
         when(businessRepository.findById(businessId))
                 .thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
         when(queueRepository.existsByBusinessIdAndName(businessId, "Main Queue"))
                 .thenReturn(false);
         when(queueRepository.save(any(Queue.class)))
@@ -60,7 +78,8 @@ class QueueServiceTest {
 
         Queue created = queueService.createQueue(
                 businessId,
-                ownerId,
+                adminId,
+                authorities("ROLE_BUSINESS_ADMIN"),
                 "  Main Queue  ",
                 "Queue description",
                 "  MQ ",
@@ -75,6 +94,188 @@ class QueueServiceTest {
         assertThat(created.getMaxCapacity()).isEqualTo(50);
         assertThat(created.getAverageServiceTimeMinutes()).isEqualTo(10);
         assertThat(created.isActive()).isTrue();
+        assertThat(business.getCreatedByUserId()).isNotEqualTo(adminId);
+    }
+
+    @Test
+    void shouldRejectCreateByBusinessCreatorWithoutAssignment() {
+        UUID creatorId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(creatorId, businessId);
+
+        when(businessRepository.findById(businessId))
+                .thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(creatorId, businessId))
+                .thenReturn(false);
+
+        assertThatThrownBy(() ->
+                queueService.createQueue(
+                        businessId,
+                        creatorId,
+                        authorities("ROLE_BUSINESS_ADMIN"),
+                        "Main Queue",
+                        null,
+                        null,
+                        10,
+                        5,
+                        true
+                ))
+                .isInstanceOf(BusinessAccessDeniedException.class);
+
+        verify(queueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectCreateWhenBusinessAdminIsAssignedToAnotherBusiness() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        UUID otherBusinessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+
+        when(businessRepository.findById(businessId))
+                .thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(false);
+        lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(
+                adminId,
+                otherBusinessId
+        )).thenReturn(true);
+
+        assertThatThrownBy(() ->
+                queueService.createQueue(
+                        businessId,
+                        adminId,
+                        authorities("ROLE_BUSINESS_ADMIN"),
+                        "Main Queue",
+                        null,
+                        null,
+                        10,
+                        5,
+                        true
+                ))
+                .isInstanceOf(BusinessAccessDeniedException.class);
+
+        verify(queueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectCreateWhenBusinessAdminAssignmentIsRevoked() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+
+        when(businessRepository.findById(businessId))
+                .thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(false);
+
+        assertThatThrownBy(() ->
+                queueService.createQueue(
+                        businessId,
+                        adminId,
+                        authorities("ROLE_BUSINESS_ADMIN"),
+                        "Main Queue",
+                        null,
+                        null,
+                        10,
+                        5,
+                        true
+                ))
+                .isInstanceOf(BusinessAccessDeniedException.class);
+
+        verify(queueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectCreateByQueueAdminEvenWithActiveAssignment() {
+        UUID queueAdminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+
+        when(businessRepository.findById(businessId))
+                .thenReturn(Optional.of(business));
+        lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId,
+                businessId
+        )).thenReturn(true);
+
+        assertThatThrownBy(() ->
+                queueService.createQueue(
+                        businessId,
+                        queueAdminId,
+                        authorities("ROLE_QUEUE_ADMIN"),
+                        "Main Queue",
+                        null,
+                        null,
+                        10,
+                        5,
+                        true
+                ))
+                .isInstanceOf(BusinessAccessDeniedException.class);
+
+        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
+        verify(queueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectCreateByPlatformAdminEvenIfTheyCreatedTheBusiness() {
+        UUID platformAdminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(platformAdminId, businessId);
+
+        when(businessRepository.findById(businessId))
+                .thenReturn(Optional.of(business));
+        lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(
+                platformAdminId,
+                businessId
+        )).thenReturn(true);
+
+        assertThatThrownBy(() ->
+                queueService.createQueue(
+                        businessId,
+                        platformAdminId,
+                        authorities("ROLE_ADMIN"),
+                        "Main Queue",
+                        null,
+                        null,
+                        10,
+                        5,
+                        true
+                ))
+                .isInstanceOf(BusinessAccessDeniedException.class);
+
+        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
+        verify(queueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectDuplicateQueueNamesOnCreate() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+
+        when(businessRepository.findById(businessId))
+                .thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
+        when(queueRepository.existsByBusinessIdAndName(businessId, "Main"))
+                .thenReturn(true);
+
+        assertThatThrownBy(() ->
+                queueService.createQueue(
+                        businessId,
+                        adminId,
+                        authorities("ROLE_BUSINESS_ADMIN"),
+                        "Main",
+                        null,
+                        null,
+                        10,
+                        5,
+                        true
+                ))
+                .isInstanceOf(DuplicateQueueNameException.class);
+
+        verify(queueRepository, never()).save(any());
     }
 
     @Test
@@ -186,6 +387,7 @@ class QueueServiceTest {
                 queueService.createQueue(
                         businessId,
                         ownerId,
+                        authorities("ROLE_BUSINESS_ADMIN"),
                         "Queue",
                         null,
                         null,
@@ -200,6 +402,7 @@ class QueueServiceTest {
                 queueService.createQueue(
                         businessId,
                         ownerId,
+                        authorities("ROLE_BUSINESS_ADMIN"),
                         "Queue",
                         null,
                         null,
@@ -211,6 +414,7 @@ class QueueServiceTest {
                 .hasMessageContaining("Average service time");
 
         verify(queueRepository, never()).save(any());
+        verify(businessRepository, never()).findById(any());
     }
 
     @Test
@@ -421,6 +625,13 @@ class QueueServiceTest {
 
         assertThatThrownBy(() -> queueService.getQueueById(unknownId))
                 .isInstanceOf(QueueNotFoundException.class);
+    }
+
+    private Collection<GrantedAuthority> authorities(String... roles) {
+        return java.util.Arrays.stream(roles)
+                .map(SimpleGrantedAuthority::new)
+                .map(authority -> (GrantedAuthority) authority)
+                .toList();
     }
 
     private Business createBusiness(UUID ownerId, UUID businessId) {
