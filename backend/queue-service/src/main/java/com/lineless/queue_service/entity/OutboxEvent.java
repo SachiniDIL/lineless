@@ -47,6 +47,12 @@ public class OutboxEvent {
     @Column(name = "published_at")
     private Instant publishedAt;
 
+    @Column(name = "claim_token")
+    private UUID claimToken;
+
+    @Column(name = "claim_expires_at")
+    private Instant claimExpiresAt;
+
     protected OutboxEvent() {
     }
 }
