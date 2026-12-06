@@ -1734,6 +1734,7 @@ class QueueEntryServiceTest {
         UUID customerUserId = UUID.randomUUID();
         authenticateAs(customerUserId);
         QueueSession session = createSession(10, 5);
+        session.getQueue().getBusiness().setPublic(true);
         QueueEntry firstEntry = createQueueEntry(session, 2, QueueEntryStatus.WAITING);
         firstEntry.setCustomerUserId(customerUserId);
         firstEntry.setJoinedAt(CALL_TIME.minusSeconds(120));
@@ -1777,6 +1778,7 @@ class QueueEntryServiceTest {
         UUID customerUserId = UUID.randomUUID();
         authenticateAs(customerUserId);
         QueueSession session = createSession(10, 7);
+        session.getQueue().getBusiness().setPublic(true);
         List<QueueEntryStatus> statuses = List.of(
                 QueueEntryStatus.WAITING,
                 QueueEntryStatus.CALLED,
@@ -1808,6 +1810,7 @@ class QueueEntryServiceTest {
         UUID customerUserId = UUID.randomUUID();
         authenticateAs(customerUserId);
         QueueSession session = createSession(10, 1);
+        session.getQueue().getBusiness().setPublic(true);
         when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
         when(queueEntryRepository.findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
                 session.getId(), customerUserId
@@ -1855,6 +1858,23 @@ class QueueEntryServiceTest {
         assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(sessionId))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue session not found");
+
+        verifyNoInteractions(queueEntryRepository);
+        verifyNoCallWrites();
+    }
+
+    @Test
+    void shouldHidePrivateBusinessQueueEntriesBeforeQueryingCustomerEntries() {
+        UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
+        QueueSession session = createSession(10, 4);
+        session.getQueue().getBusiness().setPublic(false);
+        when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+
+        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(session.getId()))
+                .isInstanceOf(QueueValidationException.class)
+                .hasMessage("Queue session not found: " + session.getId())
+                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);
 
         verifyNoInteractions(queueEntryRepository);
         verifyNoCallWrites();

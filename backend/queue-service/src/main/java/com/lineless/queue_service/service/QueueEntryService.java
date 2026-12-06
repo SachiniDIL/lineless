@@ -498,11 +498,14 @@ public class QueueEntryService {
         UUID customerUserId = authenticatedUser.getUserId();
         requireId(customerUserId, "customer user ID");
 
-        queueSessionRepository.findById(sessionId)
+        QueueSession session = queueSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
                         "Queue session not found: " + sessionId,
                         QueueValidationCategory.NOT_FOUND
                 ));
+        if (!BusinessVisibility.isVisible(session.getQueue().getBusiness())) {
+            throw sessionNotFound(sessionId);
+        }
 
         return queueEntryRepository
                 .findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(sessionId, customerUserId)
