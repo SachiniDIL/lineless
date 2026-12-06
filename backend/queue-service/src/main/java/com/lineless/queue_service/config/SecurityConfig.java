@@ -33,7 +33,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/queues/*/sessions")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/sessions/*/entries/mine")
-                        .authenticated()
+                        .hasRole("USER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/sessions/*/summary")
                         .permitAll()
                         .requestMatchers(

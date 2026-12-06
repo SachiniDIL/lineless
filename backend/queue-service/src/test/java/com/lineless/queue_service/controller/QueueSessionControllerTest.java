@@ -284,11 +284,87 @@ class QueueSessionControllerTest {
         when(queueEntryService.getMyQueueEntries(sessionId)).thenReturn(entries);
 
         mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
-                        .with(jwt().jwt(token -> token.subject(customerId.toString()))))
+                        .with(jwt().jwt(token -> token.subject(customerId.toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].ticketCode").value("Q004"))
                 .andExpect(jsonPath("$[0].status").value("WAITING"));
+
+        verify(queueEntryService).getMyQueueEntries(sessionId);
+    }
+
+    @Test
+    void shouldRejectPlatformAdminWithoutUserRoleFromOwnEntries() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(queueEntryService);
+    }
+
+    @Test
+    void shouldRejectBusinessAdminWithoutUserRoleFromOwnEntries() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN"))))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(queueEntryService);
+    }
+
+    @Test
+    void shouldRejectQueueAdminWithoutUserRoleFromOwnEntries() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_QUEUE_ADMIN"))))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(queueEntryService);
+    }
+
+    @Test
+    void shouldAllowUserCombinedWithPlatformAdminToRetrieveOwnEntries() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        when(queueEntryService.getMyQueueEntries(sessionId)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
+                        .with(jwt().authorities(
+                                new SimpleGrantedAuthority("ROLE_USER"),
+                                new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk());
+
+        verify(queueEntryService).getMyQueueEntries(sessionId);
+    }
+
+    @Test
+    void shouldAllowUserCombinedWithBusinessAdminToRetrieveOwnEntries() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        when(queueEntryService.getMyQueueEntries(sessionId)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
+                        .with(jwt().authorities(
+                                new SimpleGrantedAuthority("ROLE_USER"),
+                                new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN"))))
+                .andExpect(status().isOk());
+
+        verify(queueEntryService).getMyQueueEntries(sessionId);
+    }
+
+    @Test
+    void shouldAllowUserCombinedWithQueueAdminToRetrieveOwnEntries() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        when(queueEntryService.getMyQueueEntries(sessionId)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
+                        .with(jwt().authorities(
+                                new SimpleGrantedAuthority("ROLE_USER"),
+                                new SimpleGrantedAuthority("ROLE_QUEUE_ADMIN"))))
+                .andExpect(status().isOk());
 
         verify(queueEntryService).getMyQueueEntries(sessionId);
     }
