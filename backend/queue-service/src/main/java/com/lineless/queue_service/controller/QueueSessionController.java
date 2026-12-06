@@ -117,7 +117,7 @@ public class QueueSessionController {
 
     @GetMapping("/sessions/{sessionId}/entries/mine")
     public List<MyQueueEntryResponse> getMyQueueEntries(@PathVariable UUID sessionId) {
-        return queueEntryService.getMyQueueEntries(sessionId, authenticatedUser.getUserId());
+        return queueEntryService.getMyQueueEntries(sessionId);
     }
 
     private static QueueSessionResponse toResponse(QueueSession session) {

@@ -51,7 +51,7 @@ class QueueEntryControllerTest {
         UUID sessionId = UUID.randomUUID();
         UUID customerId = UUID.randomUUID();
         QueueEntry entry = createEntry();
-        when(queueEntryService.joinQueue(sessionId, customerId)).thenReturn(entry);
+        when(queueEntryService.joinQueue(sessionId)).thenReturn(entry);
 
         mockMvc.perform(post("/api/v1/sessions/{sessionId}/entries", sessionId)
                         .with(jwt().jwt(token -> token.subject(customerId.toString()))))
@@ -65,7 +65,7 @@ class QueueEntryControllerTest {
                 .andExpect(jsonPath("$.completedAt").doesNotExist())
                 .andExpect(jsonPath("$.customerUserId").doesNotExist());
 
-        verify(queueEntryService).joinQueue(sessionId, customerId);
+        verify(queueEntryService).joinQueue(sessionId);
     }
 
     @Test
@@ -76,7 +76,7 @@ class QueueEntryControllerTest {
         QueueEntry entry = createEntry();
         entry.setId(entryId);
         entry.setStatus(QueueEntryStatus.LEFT);
-        when(queueEntryService.leaveQueue(sessionId, entryId, customerId)).thenReturn(entry);
+        when(queueEntryService.leaveQueue(sessionId, entryId)).thenReturn(entry);
 
         mockMvc.perform(post(
                         "/api/v1/sessions/{sessionId}/entries/{entryId}/leave",
@@ -90,7 +90,7 @@ class QueueEntryControllerTest {
                 .andExpect(jsonPath("$.status").value("LEFT"))
                 .andExpect(jsonPath("$.customerUserId").doesNotExist());
 
-        verify(queueEntryService).leaveQueue(sessionId, entryId, customerId);
+        verify(queueEntryService).leaveQueue(sessionId, entryId);
     }
 
     @Test

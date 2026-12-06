@@ -281,7 +281,7 @@ class QueueSessionControllerTest {
                 UUID.randomUUID(), 4, "Q004", QueueEntryStatus.WAITING,
                 Instant.parse("2026-12-01T09:00:00Z"), null, null
         ));
-        when(queueEntryService.getMyQueueEntries(sessionId, customerId)).thenReturn(entries);
+        when(queueEntryService.getMyQueueEntries(sessionId)).thenReturn(entries);
 
         mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
                         .with(jwt().jwt(token -> token.subject(customerId.toString()))))
@@ -290,7 +290,7 @@ class QueueSessionControllerTest {
                 .andExpect(jsonPath("$[0].ticketCode").value("Q004"))
                 .andExpect(jsonPath("$[0].status").value("WAITING"));
 
-        verify(queueEntryService).getMyQueueEntries(sessionId, customerId);
+        verify(queueEntryService).getMyQueueEntries(sessionId);
     }
 
     @Test

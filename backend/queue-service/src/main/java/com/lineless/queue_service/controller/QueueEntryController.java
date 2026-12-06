@@ -25,8 +25,7 @@ public class QueueEntryController {
     @PostMapping("/sessions/{sessionId}/entries")
     public ResponseEntity<MyQueueEntryResponse> joinQueue(@PathVariable UUID sessionId) {
         QueueEntry entry = queueEntryService.joinQueue(
-                sessionId,
-                authenticatedUser.getUserId()
+                sessionId
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(entry));
     }
@@ -38,8 +37,7 @@ public class QueueEntryController {
     ) {
         QueueEntry entry = queueEntryService.leaveQueue(
                 sessionId,
-                entryId,
-                authenticatedUser.getUserId()
+                entryId
         );
         return toResponse(entry);
     }

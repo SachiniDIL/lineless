@@ -13,6 +13,7 @@ import com.lineless.queue_service.repository.OutboxEventRepository;
 import com.lineless.queue_service.repository.QueueEntryRepository;
 import com.lineless.queue_service.repository.QueueOperationRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
+import com.lineless.queue_service.security.AuthenticatedUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.security.core.GrantedAuthority;
@@ -43,10 +44,12 @@ public class QueueEntryService {
     private final OutboxEventRepository outboxEventRepository;
     private final Clock clock;
     private final AdministratorAuthorizationService administratorAuthorizationService;
+    private final AuthenticatedUser authenticatedUser;
 
     @Transactional
-    public QueueEntry joinQueue(UUID sessionId, UUID customerUserId) {
+    public QueueEntry joinQueue(UUID sessionId) {
         requireId(sessionId, "session ID");
+        UUID customerUserId = authenticatedUser.getUserId();
         requireId(customerUserId, "customer user ID");
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
@@ -306,9 +309,10 @@ public class QueueEntryService {
     }
 
     @Transactional
-    public QueueEntry leaveQueue(UUID sessionId, UUID entryId, UUID customerUserId) {
+    public QueueEntry leaveQueue(UUID sessionId, UUID entryId) {
         requireId(sessionId, "session ID");
         requireId(entryId, "entry ID");
+        UUID customerUserId = authenticatedUser.getUserId();
         requireId(customerUserId, "customer user ID");
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
@@ -499,8 +503,9 @@ public class QueueEntryService {
     }
 
     @Transactional(readOnly = true)
-    public List<MyQueueEntryResponse> getMyQueueEntries(UUID sessionId, UUID customerUserId) {
+    public List<MyQueueEntryResponse> getMyQueueEntries(UUID sessionId) {
         requireId(sessionId, "session ID");
+        UUID customerUserId = authenticatedUser.getUserId();
         requireId(customerUserId, "customer user ID");
 
         queueSessionRepository.findById(sessionId)

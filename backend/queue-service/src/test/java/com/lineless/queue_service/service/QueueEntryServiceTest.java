@@ -21,6 +21,7 @@ import com.lineless.queue_service.repository.QueueAdminAssignmentRepository;
 import com.lineless.queue_service.repository.QueueEntryRepository;
 import com.lineless.queue_service.repository.QueueOperationRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
+import com.lineless.queue_service.security.AuthenticatedUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,6 +30,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.beans.BeanUtils;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -78,7 +80,11 @@ class QueueEntryServiceTest {
     @Mock
     private QueueAdminAssignmentRepository queueAdminAssignmentRepository;
 
+    @Mock
+    private AuthenticatedUser authenticatedUser;
+
     private QueueEntryService queueEntryService;
+    private UUID authenticatedCustomerId;
 
     private static final Instant CALL_TIME = Instant.parse("2031-03-10T08:30:00Z");
 
@@ -90,8 +96,17 @@ class QueueEntryServiceTest {
                 queueOperationRepository,
                 outboxEventRepository,
                 Clock.fixed(CALL_TIME, ZoneOffset.UTC),
-                createAuthorizationService()
+                createAuthorizationService(),
+                authenticatedUser
         );
+        lenient().when(authenticatedUser.getUserId()).thenAnswer(invocation -> {
+            if (authenticatedCustomerId == null) {
+                throw new AuthenticationCredentialsNotFoundException(
+                        "A validated JWT authentication is required"
+                );
+            }
+            return authenticatedCustomerId;
+        });
         lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(any(), any()))
                 .thenReturn(true);
         lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(any(), any(), any()))
@@ -113,10 +128,11 @@ class QueueEntryServiceTest {
     @Test
     void shouldJoinOpenSessionWithFirstTicketAndAuditAndOutboxEvent() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         QueueSession session = createSession(10, 1);
         stubJoinChecks(session, customerUserId, 0);
 
-        QueueEntry entry = queueEntryService.joinQueue(session.getId(), customerUserId);
+        QueueEntry entry = queueEntryService.joinQueue(session.getId());
 
         assertThat(entry.getSession()).isSameAs(session);
         assertThat(entry.getCustomerUserId()).isEqualTo(customerUserId);
@@ -124,6 +140,10 @@ class QueueEntryServiceTest {
         assertThat(entry.getTicketCode()).isEqualTo("Q001");
         assertThat(entry.getStatus()).isEqualTo(QueueEntryStatus.WAITING);
         assertThat(session.getNextTicketNumber()).isEqualTo(2);
+        verify(queueEntryRepository)
+                .findFirstBySessionIdAndCustomerUserIdAndStatusInOrderByTicketNumberAsc(
+                        session.getId(), customerUserId, ACTIVE_STATUSES
+                );
         verify(queueEntryRepository).saveAndFlush(entry);
         verify(queueSessionRepository).save(session);
 
@@ -159,6 +179,7 @@ class QueueEntryServiceTest {
     void shouldAssignSequentialTicketNumberAndCode() {
         UUID firstCustomerId = UUID.randomUUID();
         UUID secondCustomerId = UUID.randomUUID();
+        authenticateAs(firstCustomerId);
         QueueSession session = createSession(10, 1);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
@@ -174,11 +195,9 @@ class QueueEntryServiceTest {
                 session.getId(), ACTIVE_STATUSES
         )).thenReturn(0L, 1L);
 
-        QueueEntry firstEntry = queueEntryService.joinQueue(session.getId(), firstCustomerId);
-        QueueEntry secondEntry = queueEntryService.joinQueue(
-                session.getId(),
-                secondCustomerId
-        );
+        QueueEntry firstEntry = queueEntryService.joinQueue(session.getId());
+        authenticateAs(secondCustomerId);
+        QueueEntry secondEntry = queueEntryService.joinQueue(session.getId());
 
         assertThat(firstEntry.getTicketNumber()).isEqualTo(1);
         assertThat(firstEntry.getTicketCode()).isEqualTo("Q001");
@@ -194,10 +213,11 @@ class QueueEntryServiceTest {
     @Test
     void shouldFormatTicketNumbersGreaterThan999WithoutTruncating() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         QueueSession session = createSession(1002, 1000);
         stubJoinChecks(session, customerUserId, 0);
 
-        QueueEntry entry = queueEntryService.joinQueue(session.getId(), customerUserId);
+        QueueEntry entry = queueEntryService.joinQueue(session.getId());
 
         assertThat(entry.getTicketNumber()).isEqualTo(1000);
         assertThat(entry.getTicketCode()).isEqualTo("Q1000");
@@ -206,7 +226,7 @@ class QueueEntryServiceTest {
 
     @Test
     void shouldRejectMissingSessionId() {
-        assertThatThrownBy(() -> queueEntryService.joinQueue(null, UUID.randomUUID()))
+        assertThatThrownBy(() -> queueEntryService.joinQueue(null))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("session ID");
 
@@ -219,11 +239,9 @@ class QueueEntryServiceTest {
     }
 
     @Test
-    void shouldRejectMissingCustomerId() {
-        assertThatThrownBy(() -> queueEntryService.joinQueue(UUID.randomUUID(), null))
-                .isInstanceOf(QueueValidationException.class)
-                .hasMessageContaining("customer user ID");
-
+    void shouldRejectJoinWhenAuthenticationIsMissingBeforeDatabaseAccess() {
+        assertThatThrownBy(() -> queueEntryService.joinQueue(UUID.randomUUID()))
+                .isInstanceOf(AuthenticationCredentialsNotFoundException.class);
         verifyNoInteractions(
                 queueSessionRepository,
                 queueEntryRepository,
@@ -235,10 +253,11 @@ class QueueEntryServiceTest {
     @Test
     void shouldRejectUnknownSession() {
         UUID sessionId = UUID.randomUUID();
+        authenticateAs(UUID.randomUUID());
         when(queueSessionRepository.findByIdForUpdate(sessionId))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.joinQueue(sessionId, UUID.randomUUID()))
+        assertThatThrownBy(() -> queueEntryService.joinQueue(sessionId))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue session not found");
 
@@ -248,6 +267,7 @@ class QueueEntryServiceTest {
     @Test
     void shouldRejectJoiningNonOpenSessions() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         for (QueueSessionStatus status : List.of(
                 QueueSessionStatus.PAUSED,
                 QueueSessionStatus.CLOSED,
@@ -259,7 +279,7 @@ class QueueEntryServiceTest {
                     .thenReturn(Optional.of(session));
 
             assertThatThrownBy(() -> queueEntryService.joinQueue(
-                    session.getId(), customerUserId
+                    session.getId()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
         }
@@ -271,6 +291,7 @@ class QueueEntryServiceTest {
     @Test
     void shouldRejectCustomerWithAnExistingActiveEntry() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         for (QueueEntryStatus status : ACTIVE_STATUSES) {
             QueueSession session = createSession(10, 1);
             when(queueSessionRepository.findByIdForUpdate(session.getId()))
@@ -282,7 +303,7 @@ class QueueEntryServiceTest {
                     .thenReturn(Optional.of(createEntry(session, customerUserId, status)));
 
             assertThatThrownBy(() -> queueEntryService.joinQueue(
-                    session.getId(), customerUserId
+                    session.getId()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining("already has an active entry");
         }
@@ -294,6 +315,7 @@ class QueueEntryServiceTest {
     @Test
     void shouldAllowCustomerToRejoinAfterPreviousEntryIsNoLongerActive() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         for (QueueEntryStatus previousStatus : List.of(
                 QueueEntryStatus.COMPLETED,
                 QueueEntryStatus.SKIPPED,
@@ -315,7 +337,7 @@ class QueueEntryServiceTest {
                     session.getId(), ACTIVE_STATUSES
             )).thenReturn(0L);
 
-            QueueEntry entry = queueEntryService.joinQueue(session.getId(), customerUserId);
+            QueueEntry entry = queueEntryService.joinQueue(session.getId());
             assertThat(entry.getStatus()).isEqualTo(QueueEntryStatus.WAITING);
             assertThat(previousEntry.getStatus()).isEqualTo(previousStatus);
         }
@@ -331,13 +353,14 @@ class QueueEntryServiceTest {
     @Test
     void shouldRejectJoiningWhenSessionIsFull() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         QueueSession session = createSession(2, 3);
         stubCustomerHasNoActiveEntry(session, customerUserId);
         when(queueEntryRepository.countBySessionIdAndStatusIn(
                 session.getId(), ACTIVE_STATUSES
         )).thenReturn(2L);
 
-        assertThatThrownBy(() -> queueEntryService.joinQueue(session.getId(), customerUserId))
+        assertThatThrownBy(() -> queueEntryService.joinQueue(session.getId()))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("capacity");
 
@@ -347,10 +370,11 @@ class QueueEntryServiceTest {
     @Test
     void shouldJoinWhenCapacityIsAvailable() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         QueueSession session = createSession(3, 4);
         stubJoinChecks(session, customerUserId, 2);
 
-        QueueEntry entry = queueEntryService.joinQueue(session.getId(), customerUserId);
+        QueueEntry entry = queueEntryService.joinQueue(session.getId());
 
         assertThat(entry.getTicketNumber()).isEqualTo(4);
         assertThat(session.getNextTicketNumber()).isEqualTo(5);
@@ -453,7 +477,8 @@ class QueueEntryServiceTest {
                 queueOperationRepository,
                 outboxEventRepository,
                 Clock.fixed(afterStart, ZoneOffset.UTC),
-                createAuthorizationService()
+                createAuthorizationService(),
+                authenticatedUser
         );
         QueueSession session = createSession(10, 1);
         session.setScheduledStartAt(CALL_TIME);
@@ -476,7 +501,8 @@ class QueueEntryServiceTest {
                 queueOperationRepository,
                 outboxEventRepository,
                 Clock.fixed(CALL_TIME.minusNanos(1), ZoneOffset.UTC),
-                createAuthorizationService()
+                createAuthorizationService(),
+                authenticatedUser
         );
         QueueSession session = createSession(10, 1);
         session.setScheduledStartAt(CALL_TIME);
@@ -921,6 +947,7 @@ class QueueEntryServiceTest {
     @Test
     void shouldLeaveWaitingEntryAndCreateAuditAndOutboxEvent() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         QueueSession session = createSession(10, 1);
         QueueEntry entry = createQueueEntry(session, 7, QueueEntryStatus.WAITING);
         entry.setCustomerUserId(customerUserId);
@@ -929,9 +956,7 @@ class QueueEntryServiceTest {
         when(queueEntryRepository.findByIdAndSessionId(entry.getId(), session.getId()))
                 .thenReturn(Optional.of(entry));
 
-        QueueEntry leftEntry = queueEntryService.leaveQueue(
-                session.getId(), entry.getId(), customerUserId
-        );
+        QueueEntry leftEntry = queueEntryService.leaveQueue(session.getId(), entry.getId());
 
         assertThat(leftEntry).isSameAs(entry);
         assertThat(leftEntry.getStatus()).isEqualTo(QueueEntryStatus.LEFT);
@@ -976,23 +1001,32 @@ class QueueEntryServiceTest {
     }
 
     @Test
-    void shouldRejectLeavingWhenAnyIdIsMissing() {
+    void shouldRejectLeavingWhenSessionOrEntryIdIsMissing() {
         UUID sessionId = UUID.randomUUID();
         UUID entryId = UUID.randomUUID();
-        UUID customerUserId = UUID.randomUUID();
 
         assertThatThrownBy(() -> queueEntryService.leaveQueue(
-                null, entryId, customerUserId
+                null, entryId
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("session ID");
         assertThatThrownBy(() -> queueEntryService.leaveQueue(
-                sessionId, null, customerUserId
+                sessionId, null
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("entry ID");
+
+        verifyNoInteractions(
+                queueSessionRepository,
+                queueEntryRepository,
+                queueOperationRepository,
+                outboxEventRepository
+        );
+    }
+
+    @Test
+    void shouldRejectLeaveWhenAuthenticationIsMissingBeforeDatabaseAccess() {
         assertThatThrownBy(() -> queueEntryService.leaveQueue(
-                sessionId, entryId, null
-        )).isInstanceOf(QueueValidationException.class)
-                .hasMessageContaining("customer user ID");
+                UUID.randomUUID(), UUID.randomUUID()
+        )).isInstanceOf(AuthenticationCredentialsNotFoundException.class);
 
         verifyNoInteractions(
                 queueSessionRepository,
@@ -1005,11 +1039,12 @@ class QueueEntryServiceTest {
     @Test
     void shouldRejectLeavingWhenSessionIsMissing() {
         UUID sessionId = UUID.randomUUID();
+        authenticateAs(UUID.randomUUID());
         when(queueSessionRepository.findByIdForUpdate(sessionId))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> queueEntryService.leaveQueue(
-                sessionId, UUID.randomUUID(), UUID.randomUUID()
+                sessionId, UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue session not found");
 
@@ -1019,6 +1054,7 @@ class QueueEntryServiceTest {
 
     @Test
     void shouldRejectLeavingWhenSessionIsNotOpen() {
+        authenticateAs(UUID.randomUUID());
         for (QueueSessionStatus status : List.of(
                 QueueSessionStatus.PAUSED,
                 QueueSessionStatus.CLOSED,
@@ -1030,7 +1066,7 @@ class QueueEntryServiceTest {
                     .thenReturn(Optional.of(session));
 
             assertThatThrownBy(() -> queueEntryService.leaveQueue(
-                    session.getId(), UUID.randomUUID(), UUID.randomUUID()
+                    session.getId(), UUID.randomUUID()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
         }
@@ -1041,6 +1077,7 @@ class QueueEntryServiceTest {
 
     @Test
     void shouldRejectLeavingEntryNotFoundInSession() {
+        authenticateAs(UUID.randomUUID());
         QueueSession session = createSession(10, 1);
         UUID entryId = UUID.randomUUID();
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
@@ -1049,7 +1086,7 @@ class QueueEntryServiceTest {
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> queueEntryService.leaveQueue(
-                session.getId(), entryId, UUID.randomUUID()
+                session.getId(), entryId
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue entry not found in session");
 
@@ -1059,15 +1096,18 @@ class QueueEntryServiceTest {
     @Test
     void shouldRejectLeavingEntryOwnedByAnotherCustomer() {
         UUID customerUserId = UUID.randomUUID();
+        UUID entryOwnerId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         QueueSession session = createSession(10, 1);
         QueueEntry entry = createQueueEntry(session, 3, QueueEntryStatus.WAITING);
+        entry.setCustomerUserId(entryOwnerId);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
         when(queueEntryRepository.findByIdAndSessionId(entry.getId(), session.getId()))
                 .thenReturn(Optional.of(entry));
 
         assertThatThrownBy(() -> queueEntryService.leaveQueue(
-                session.getId(), entry.getId(), customerUserId
+                session.getId(), entry.getId()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("does not belong to this customer");
 
@@ -1077,6 +1117,7 @@ class QueueEntryServiceTest {
     @Test
     void shouldRejectLeavingEntryUnlessItsStatusIsWaiting() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         for (QueueEntryStatus status : List.of(
                 QueueEntryStatus.CALLED,
                 QueueEntryStatus.COMPLETED,
@@ -1093,7 +1134,7 @@ class QueueEntryServiceTest {
                     .findByIdAndSessionId(entry.getId(), session.getId());
 
             assertThatThrownBy(() -> queueEntryService.leaveQueue(
-                    session.getId(), entry.getId(), customerUserId
+                    session.getId(), entry.getId()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
         }
@@ -1687,6 +1728,7 @@ class QueueEntryServiceTest {
     @Test
     void shouldReturnOnlyCustomersEntriesInTicketNumberOrder() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         QueueSession session = createSession(10, 5);
         QueueEntry firstEntry = createQueueEntry(session, 2, QueueEntryStatus.WAITING);
         firstEntry.setCustomerUserId(customerUserId);
@@ -1701,9 +1743,7 @@ class QueueEntryServiceTest {
                 session.getId(), customerUserId
         )).thenReturn(List.of(firstEntry, secondEntry));
 
-        List<MyQueueEntryResponse> entries = queueEntryService.getMyQueueEntries(
-                session.getId(), customerUserId
-        );
+        List<MyQueueEntryResponse> entries = queueEntryService.getMyQueueEntries(session.getId());
 
         assertThat(entries).hasSize(2);
         assertThat(entries).extracting(MyQueueEntryResponse::ticketNumber).containsExactly(2, 4);
@@ -1734,6 +1774,7 @@ class QueueEntryServiceTest {
     @Test
     void shouldReturnEntriesWithEverySupportedStatus() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         QueueSession session = createSession(10, 7);
         List<QueueEntryStatus> statuses = List.of(
                 QueueEntryStatus.WAITING,
@@ -1755,9 +1796,7 @@ class QueueEntryServiceTest {
                 session.getId(), customerUserId
         )).thenReturn(entries);
 
-        List<MyQueueEntryResponse> results = queueEntryService.getMyQueueEntries(
-                session.getId(), customerUserId
-        );
+        List<MyQueueEntryResponse> results = queueEntryService.getMyQueueEntries(session.getId());
 
         assertThat(results).extracting(MyQueueEntryResponse::status).containsExactlyElementsOf(statuses);
         verifyNoCallWrites();
@@ -1766,13 +1805,14 @@ class QueueEntryServiceTest {
     @Test
     void shouldReturnEmptyListWhenCustomerHasNoEntries() {
         UUID customerUserId = UUID.randomUUID();
+        authenticateAs(customerUserId);
         QueueSession session = createSession(10, 1);
         when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
         when(queueEntryRepository.findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
                 session.getId(), customerUserId
         )).thenReturn(List.of());
 
-        assertThat(queueEntryService.getMyQueueEntries(session.getId(), customerUserId)).isEmpty();
+        assertThat(queueEntryService.getMyQueueEntries(session.getId())).isEmpty();
         verify(queueEntryRepository).findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
                 session.getId(), customerUserId
         );
@@ -1781,7 +1821,7 @@ class QueueEntryServiceTest {
 
     @Test
     void shouldRejectMyQueueEntriesWhenSessionIdIsNull() {
-        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(null, UUID.randomUUID()))
+        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(null))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("session ID");
 
@@ -1794,11 +1834,9 @@ class QueueEntryServiceTest {
     }
 
     @Test
-    void shouldRejectMyQueueEntriesWhenCustomerIdIsNull() {
-        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(UUID.randomUUID(), null))
-                .isInstanceOf(QueueValidationException.class)
-                .hasMessageContaining("customer user ID");
-
+    void shouldRejectMyQueueEntriesWhenAuthenticationIsMissingBeforeDatabaseAccess() {
+        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(UUID.randomUUID()))
+                .isInstanceOf(AuthenticationCredentialsNotFoundException.class);
         verifyNoInteractions(
                 queueSessionRepository,
                 queueEntryRepository,
@@ -1810,11 +1848,11 @@ class QueueEntryServiceTest {
     @Test
     void shouldRejectMyQueueEntriesWhenSessionDoesNotExist() {
         UUID sessionId = UUID.randomUUID();
+        authenticateAs(UUID.randomUUID());
         when(queueSessionRepository.findById(sessionId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(
-                sessionId, UUID.randomUUID()
-        )).isInstanceOf(QueueValidationException.class)
+        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(sessionId))
+                .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue session not found");
 
         verifyNoInteractions(queueEntryRepository);
@@ -2044,6 +2082,7 @@ class QueueEntryServiceTest {
     }
 
     private void stubJoinChecks(QueueSession session, UUID customerUserId, long activeCount) {
+        authenticateAs(customerUserId);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
         stubCustomerHasNoActiveEntry(session, customerUserId);
@@ -2064,6 +2103,7 @@ class QueueEntryServiceTest {
     }
 
     private void stubCustomerHasNoActiveEntry(QueueSession session, UUID customerUserId) {
+        authenticateAs(customerUserId);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
         when(queueEntryRepository
@@ -2071,6 +2111,10 @@ class QueueEntryServiceTest {
                         session.getId(), customerUserId, ACTIVE_STATUSES
                 ))
                 .thenReturn(Optional.empty());
+    }
+
+    private void authenticateAs(UUID customerUserId) {
+        authenticatedCustomerId = customerUserId;
     }
 
     private QueueSession createSession(int capacity, int nextTicketNumber) {
