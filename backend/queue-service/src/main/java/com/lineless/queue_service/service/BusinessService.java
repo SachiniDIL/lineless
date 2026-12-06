@@ -33,6 +33,7 @@ public class BusinessService {
     @Transactional
     public Business createBusiness(
             UUID ownerUserId,
+            Collection<? extends GrantedAuthority> authorities,
             String name,
             String description,
             String category,
@@ -41,6 +42,7 @@ public class BusinessService {
             String timezone,
             boolean isPublic
     ) {
+        administratorAuthorizationService.requirePlatformAdmin(authorities);
         validateOwner(ownerUserId);
         validateName(name);
         validateOptionalText(category, "category", 100);

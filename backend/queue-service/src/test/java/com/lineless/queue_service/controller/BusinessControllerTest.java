@@ -54,14 +54,17 @@ class BusinessControllerTest {
     @Test
     void shouldCreateBusinessUsingAuthenticatedOwnerIdAndReturnCreatedResponse() throws Exception {
         UUID ownerId = UUID.randomUUID();
+        SimpleGrantedAuthority platformAdmin = new SimpleGrantedAuthority("ROLE_ADMIN");
+        List<SimpleGrantedAuthority> authorities = List.of(platformAdmin);
         Business business = createBusiness(ownerId, "Cafe", false);
         when(businessService.createBusiness(
-                eq(ownerId), eq("Cafe"), isNull(), isNull(), isNull(), isNull(), isNull(), eq(false)
+                eq(ownerId), eq(authorities), eq("Cafe"), isNull(), isNull(), isNull(), isNull(),
+                isNull(), eq(false)
         )).thenReturn(business);
 
         mockMvc.perform(post("/api/v1/businesses")
                         .with(jwt().jwt(token -> token.subject(ownerId.toString()))
-                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                                .authorities(platformAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Cafe","isPublic":false}
@@ -73,7 +76,7 @@ class BusinessControllerTest {
                 .andExpect(jsonPath("$.ownerUserId").doesNotExist());
 
         verify(businessService).createBusiness(
-                ownerId, "Cafe", null, null, null, null, null, false
+                ownerId, authorities, "Cafe", null, null, null, null, null, false
         );
     }
 

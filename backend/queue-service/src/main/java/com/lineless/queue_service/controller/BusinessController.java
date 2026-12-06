@@ -38,6 +38,7 @@ public class BusinessController {
     ) {
         Business business = businessService.createBusiness(
                 authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities(),
                 request.getName(),
                 request.getDescription(),
                 request.getCategory(),

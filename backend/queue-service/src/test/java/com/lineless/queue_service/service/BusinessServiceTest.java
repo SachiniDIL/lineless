@@ -72,6 +72,7 @@ class BusinessServiceTest {
 
         Business created = businessService.createBusiness(
                 ownerId,
+                authorities("ROLE_ADMIN"),
                 "  Main Business  ",
                 "Description",
                 "RETAIL",
@@ -88,10 +89,22 @@ class BusinessServiceTest {
     }
 
     @Test
+    void shouldDenyBusinessCreationWithoutPlatformAdminAuthority() {
+        assertCreateDenied(authorities("ROLE_BUSINESS_ADMIN"));
+        assertCreateDenied(authorities("ROLE_QUEUE_ADMIN"));
+        assertCreateDenied(authorities("ROLE_USER"));
+        assertCreateDenied(null);
+        assertCreateDenied(List.of());
+
+        verify(businessRepository, never()).save(any());
+    }
+
+    @Test
     void shouldRejectCreationWithoutName() {
         assertThatThrownBy(() ->
                 businessService.createBusiness(
                         UUID.randomUUID(),
+                        authorities("ROLE_ADMIN"),
                         " ",
                         null,
                         null,
@@ -110,6 +123,7 @@ class BusinessServiceTest {
         assertThatThrownBy(() ->
                 businessService.createBusiness(
                         UUID.randomUUID(),
+                        authorities("ROLE_ADMIN"),
                         "Timezone Business",
                         null,
                         null,
@@ -469,6 +483,22 @@ class BusinessServiceTest {
     private void verifyNoBusinessOrQueueLookup() {
         verify(businessRepository, never()).findById(any());
         verify(queueRepository, never()).existsByBusinessId(any());
+    }
+
+    private void assertCreateDenied(Collection<? extends GrantedAuthority> authorities) {
+        assertThatThrownBy(() -> businessService.createBusiness(
+                UUID.randomUUID(),
+                authorities,
+                "Business",
+                null,
+                null,
+                null,
+                null,
+                null,
+                true
+        )).isInstanceOf(QueueValidationException.class)
+                .hasMessage("User is not authorized to perform this platform operation")
+                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.FORBIDDEN);
     }
 
     private Collection<GrantedAuthority> authorities(String... roles) {
