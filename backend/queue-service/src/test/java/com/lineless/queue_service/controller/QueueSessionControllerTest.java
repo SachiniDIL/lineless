@@ -10,7 +10,6 @@ import com.lineless.queue_service.entity.QueueSession;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueSessionStatus;
 import com.lineless.queue_service.exception.BusinessAccessDeniedException;
-import com.lineless.queue_service.exception.QueueNotFoundException;
 import com.lineless.queue_service.exception.QueueValidationCategory;
 import com.lineless.queue_service.exception.QueueValidationException;
 import com.lineless.queue_service.security.AuthenticatedUser;
@@ -257,20 +256,17 @@ class QueueSessionControllerTest {
     }
 
     @Test
-    void shouldReturnNotFoundWhenCreatorRequestsPrivateSessionSummary() throws Exception {
+    void shouldReturnSessionSummaryWhenBusinessPublicFlagIsFalse() throws Exception {
         UUID sessionId = UUID.randomUUID();
-        UUID creatorId = UUID.randomUUID();
-        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId, creatorId))
-                .thenThrow(new QueueValidationException(
-                        "Queue session not found: " + sessionId,
-                        QueueValidationCategory.NOT_FOUND
-                ));
+        QueueSessionSummaryResponse summary = createSummary(sessionId);
+        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId, null)).thenReturn(summary);
 
         mockMvc.perform(get("/api/v1/sessions/{sessionId}/summary", sessionId)
-                        .with(jwt().jwt(token -> token.subject(creatorId.toString()))))
-                .andExpect(status().isNotFound());
+                        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessionId").value(sessionId.toString()));
 
-        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId, creatorId);
+        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId, null);
     }
 
     @Test
@@ -411,17 +407,21 @@ class QueueSessionControllerTest {
     }
 
     @Test
-    void shouldReturnNotFoundWhenCreatorDiscoversSessionsOfPrivateQueue() throws Exception {
+    void shouldDiscoverSessionsWhenBusinessPublicFlagIsFalse() throws Exception {
         UUID queueId = UUID.randomUUID();
-        UUID creatorId = UUID.randomUUID();
-        when(queueSessionService.getSessionsVisibleToUser(queueId, creatorId, null, null))
-                .thenThrow(new QueueNotFoundException(queueId));
+        QueueSessionDiscoveryResponse session = new QueueSessionDiscoveryResponse(
+                UUID.randomUUID(), queueId, LocalDate.of(2026, 12, 1),
+                QueueSessionStatus.OPEN, Instant.parse("2026-12-01T10:00:00Z"),
+                10, 1, 9
+        );
+        when(queueSessionService.getSessionsVisibleToUser(queueId, null, null, null))
+                .thenReturn(List.of(session));
 
-        mockMvc.perform(get("/api/v1/queues/{queueId}/sessions", queueId)
-                        .with(jwt().jwt(token -> token.subject(creatorId.toString()))))
-                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/queues/{queueId}/sessions", queueId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].queueId").value(queueId.toString()));
 
-        verify(queueSessionService).getSessionsVisibleToUser(queueId, creatorId, null, null);
+        verify(queueSessionService).getSessionsVisibleToUser(queueId, null, null, null);
     }
 
     @Test

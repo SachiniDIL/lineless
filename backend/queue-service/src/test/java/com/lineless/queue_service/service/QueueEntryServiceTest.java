@@ -1666,51 +1666,53 @@ class QueueEntryServiceTest {
     }
 
     @Test
-    void shouldHidePrivateBusinessSessionSummaryFromItsCreator() {
+    void shouldReturnAggregateSessionSummaryWhenBusinessPublicFlagIsFalse() {
         QueueSession session = createSession(10, 4);
         session.getQueue().getBusiness().setPublic(false);
         UUID ownerId = session.getQueue().getBusiness().getCreatedByUserId();
         when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
+                .thenReturn(2L);
 
-        assertThatThrownBy(() -> queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), ownerId))
-                .isInstanceOf(QueueValidationException.class)
-                .hasMessage("Queue session not found: " + session.getId())
-                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);
+        QueueSessionSummaryResponse summary = queueEntryService
+                .getSessionSummaryVisibleToUser(session.getId(), ownerId);
 
-        verifyNoInteractions(queueEntryRepository);
+        assertThat(summary.sessionId()).isEqualTo(session.getId());
+        assertThat(summary.activeTicketCount()).isEqualTo(2);
+        assertThat(QueueSessionSummaryResponse.class.getRecordComponents())
+                .extracting(java.lang.reflect.RecordComponent::getName)
+                .doesNotContain("customerUserId", "customerName", "ticketCode", "entries");
+        verify(queueEntryRepository).countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES);
         verifyNoCallWrites();
     }
 
     @Test
-    void shouldHidePrivateBusinessSessionSummaryFromAnonymousUser() {
+    void shouldReturnAggregateSessionSummaryToAnonymousUserWhenBusinessPublicFlagIsFalse() {
         QueueSession session = createSession(10, 4);
         session.getQueue().getBusiness().setPublic(false);
         when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
+                .thenReturn(1L);
 
-        assertThatThrownBy(() -> queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), null))
-                .isInstanceOf(QueueValidationException.class)
-                .hasMessage("Queue session not found: " + session.getId())
-                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);
+        QueueSessionSummaryResponse summary = queueEntryService
+                .getSessionSummaryVisibleToUser(session.getId(), null);
 
-        verifyNoInteractions(queueEntryRepository);
+        assertThat(summary.activeTicketCount()).isEqualTo(1);
         verifyNoCallWrites();
     }
 
     @Test
-    void shouldHidePrivateBusinessSessionSummaryFromOtherAuthenticatedUser() {
+    void shouldReturnAggregateSessionSummaryToOtherUserWhenBusinessPublicFlagIsFalse() {
         QueueSession session = createSession(10, 4);
         session.getQueue().getBusiness().setPublic(false);
         when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
+                .thenReturn(3L);
 
-        assertThatThrownBy(() -> queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), UUID.randomUUID()))
-                .isInstanceOf(QueueValidationException.class)
-                .hasMessage("Queue session not found: " + session.getId())
-                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);
+        QueueSessionSummaryResponse summary = queueEntryService
+                .getSessionSummaryVisibleToUser(session.getId(), UUID.randomUUID());
 
-        verifyNoInteractions(queueEntryRepository);
+        assertThat(summary.activeTicketCount()).isEqualTo(3);
         verifyNoCallWrites();
     }
 
@@ -1864,19 +1866,25 @@ class QueueEntryServiceTest {
     }
 
     @Test
-    void shouldHidePrivateBusinessQueueEntriesBeforeQueryingCustomerEntries() {
+    void shouldReturnOwnEntriesWhenBusinessPublicFlagIsFalse() {
         UUID customerUserId = UUID.randomUUID();
         authenticateAs(customerUserId);
         QueueSession session = createSession(10, 4);
         session.getQueue().getBusiness().setPublic(false);
+        QueueEntry ownEntry = createQueueEntry(session, 1, QueueEntryStatus.WAITING);
+        ownEntry.setCustomerUserId(customerUserId);
         when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
+        when(queueEntryRepository.findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
+                session.getId(), customerUserId
+        )).thenReturn(List.of(ownEntry));
 
-        assertThatThrownBy(() -> queueEntryService.getMyQueueEntries(session.getId()))
-                .isInstanceOf(QueueValidationException.class)
-                .hasMessage("Queue session not found: " + session.getId())
-                .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);
+        assertThat(queueEntryService.getMyQueueEntries(session.getId()))
+                .extracting(MyQueueEntryResponse::entryId)
+                .containsExactly(ownEntry.getId());
 
-        verifyNoInteractions(queueEntryRepository);
+        verify(queueEntryRepository).findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(
+                session.getId(), customerUserId
+        );
         verifyNoCallWrites();
     }
 

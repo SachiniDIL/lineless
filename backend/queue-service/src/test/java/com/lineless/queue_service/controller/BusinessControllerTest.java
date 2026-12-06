@@ -3,7 +3,6 @@ package com.lineless.queue_service.controller;
 import com.lineless.queue_service.config.SecurityConfig;
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.exception.BusinessAccessDeniedException;
-import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.security.AuthenticatedUser;
 import com.lineless.queue_service.service.BusinessService;
 import org.junit.jupiter.api.Test;
@@ -56,7 +55,7 @@ class BusinessControllerTest {
         UUID ownerId = UUID.randomUUID();
         SimpleGrantedAuthority platformAdmin = new SimpleGrantedAuthority("ROLE_ADMIN");
         List<SimpleGrantedAuthority> authorities = List.of(platformAdmin);
-        Business business = createBusiness(ownerId, "Cafe", false);
+        Business business = createBusiness(ownerId, "Cafe", true);
         when(businessService.createBusiness(
                 eq(ownerId), eq(authorities), eq("Cafe"), isNull(), isNull(), isNull(), isNull(),
                 isNull(), eq(false)
@@ -72,7 +71,7 @@ class BusinessControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(business.getId().toString()))
                 .andExpect(jsonPath("$.name").value("Cafe"))
-                .andExpect(jsonPath("$.isPublic").value(false))
+                .andExpect(jsonPath("$.isPublic").value(true))
                 .andExpect(jsonPath("$.ownerUserId").doesNotExist());
 
         verify(businessService).createBusiness(
@@ -175,17 +174,16 @@ class BusinessControllerTest {
     }
 
     @Test
-    void shouldReturnNotFoundWhenCreatorRequestsPrivateBusiness() throws Exception {
-        UUID ownerId = UUID.randomUUID();
+    void shouldReturnBusinessWhenPublicFlagIsFalse() throws Exception {
         UUID businessId = UUID.randomUUID();
-        when(businessService.getBusinessVisibleToUser(businessId, ownerId))
-                .thenThrow(new BusinessNotFoundException(businessId));
+        Business business = createBusiness(UUID.randomUUID(), "Legacy Business", false);
+        when(businessService.getBusinessVisibleToUser(businessId, null)).thenReturn(business);
 
-        mockMvc.perform(get("/api/v1/businesses/{businessId}", businessId)
-                        .with(jwt().jwt(token -> token.subject(ownerId.toString()))))
-                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/businesses/{businessId}", businessId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Legacy Business"));
 
-        verify(businessService).getBusinessVisibleToUser(businessId, ownerId);
+        verify(businessService).getBusinessVisibleToUser(businessId, null);
     }
 
     @Test
@@ -197,20 +195,21 @@ class BusinessControllerTest {
         when(businessService.updateBusiness(
                 eq(businessId), eq(ownerId), eq(List.of(businessAdmin)),
                 eq("Updated Cafe"), isNull(), isNull(),
-                isNull(), isNull(), isNull(), eq(true)
+                isNull(), isNull(), isNull(), eq(false)
         )).thenReturn(business);
 
         mockMvc.perform(put("/api/v1/businesses/{businessId}", businessId)
                         .with(jwt().jwt(token -> token.subject(ownerId.toString()))
                                 .authorities(businessAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Updated Cafe\"}"))
+                        .content("{\"name\":\"Updated Cafe\",\"isPublic\":false}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Updated Cafe"));
+                .andExpect(jsonPath("$.name").value("Updated Cafe"))
+                .andExpect(jsonPath("$.isPublic").value(true));
 
         verify(businessService).updateBusiness(
                 businessId, ownerId, List.of(businessAdmin),
-                "Updated Cafe", null, null, null, null, null, true
+                "Updated Cafe", null, null, null, null, null, false
         );
     }
 

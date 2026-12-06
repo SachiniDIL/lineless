@@ -58,7 +58,7 @@ public class BusinessService {
         business.setAddress(normalizeOptional(address));
         business.setPhone(normalizeOptional(phone));
         business.setTimezone(resolvedTimezone);
-        business.setPublic(isPublic);
+        business.setPublic(true);
 
         return businessRepository.save(business);
     }
@@ -95,22 +95,15 @@ public class BusinessService {
         business.setAddress(normalizeOptional(address));
         business.setPhone(normalizeOptional(phone));
         business.setTimezone(resolveTimezone(timezone));
-
-        if (isPublic != null) {
-            business.setPublic(isPublic);
-        }
+        business.setPublic(true);
 
         return businessRepository.save(business);
     }
 
     @Transactional(readOnly = true)
     public Business getBusinessVisibleToUser(UUID businessId, UUID userId) {
-        Business business = businessRepository.findById(requireId(businessId, "business ID"))
+        return businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
-        if (BusinessVisibility.isVisible(business)) {
-            return business;
-        }
-        throw new BusinessNotFoundException(businessId);
     }
 
     @Transactional(readOnly = true)
@@ -134,7 +127,7 @@ public class BusinessService {
 
     @Transactional(readOnly = true)
     public List<Business> getPublicBusinesses() {
-        return businessRepository.findByIsPublicTrue();
+        return businessRepository.findAll();
     }
 
     @Transactional

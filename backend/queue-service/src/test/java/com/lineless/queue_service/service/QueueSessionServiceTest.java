@@ -759,21 +759,21 @@ class QueueSessionServiceTest {
     }
 
     @Test
-    void shouldHidePrivateAndInactiveQueuesFromDiscovery() {
+    void shouldDiscoverSessionsForBusinessWithFalsePublicFlagAndHideInactiveQueues() {
         UUID ownerId = UUID.randomUUID();
         Queue privateQueue = createQueue(ownerId);
         privateQueue.getBusiness().setPublic(false);
+        QueueSession publicSession = createSession(privateQueue, QueueSessionStatus.OPEN);
         when(queueRepository.findById(privateQueue.getId())).thenReturn(Optional.of(privateQueue));
+        when(queueSessionRepository.findByQueueIdOrderBySessionDateAsc(privateQueue.getId()))
+                .thenReturn(List.of(publicSession));
+        when(queueEntryRepository.findOccupiedPlacesBySessionIdsAndStatusIn(any(), any()))
+                .thenReturn(List.of());
 
-        assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
+        assertThat(queueSessionService.getSessionsVisibleToUser(
                 privateQueue.getId(), null, null, null
-        )).isInstanceOf(QueueNotFoundException.class);
-        assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
-                privateQueue.getId(), UUID.randomUUID(), null, null
-        )).isInstanceOf(QueueNotFoundException.class);
-        assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
-                privateQueue.getId(), ownerId, null, null
-        )).isInstanceOf(QueueNotFoundException.class);
+        )).extracting(QueueSessionDiscoveryResponse::sessionId)
+                .containsExactly(publicSession.getId());
 
         Queue inactiveQueue = createQueue(ownerId);
         inactiveQueue.setActive(false);
@@ -781,8 +781,8 @@ class QueueSessionServiceTest {
         assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
                 inactiveQueue.getId(), ownerId, null, null
         )).isInstanceOf(QueueNotFoundException.class);
-        verifyNoInteractions(queueSessionRepository);
-        verifyNoInteractions(queueEntryRepository);
+        verify(queueSessionRepository).findByQueueIdOrderBySessionDateAsc(privateQueue.getId());
+        verify(queueSessionRepository, never()).findByQueueIdOrderBySessionDateAsc(inactiveQueue.getId());
     }
 
     @Test

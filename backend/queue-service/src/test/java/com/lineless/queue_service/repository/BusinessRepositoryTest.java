@@ -18,7 +18,7 @@ class BusinessRepositoryTest extends AbstractRepositoryTest {
     private BusinessRepository businessRepository;
 
     @Test
-    void shouldFindBusinessesByOwnerAndPublicStatus() {
+    void shouldFindBusinessesByOwnerAndListBusinessesRegardlessOfPublicStatus() {
 
         UUID ownerId = UUID.randomUUID();
 
@@ -44,7 +44,7 @@ class BusinessRepositoryTest extends AbstractRepositoryTest {
                 businessRepository.findByCreatedByUserId(ownerId);
 
         List<Business> publicBusinesses =
-                businessRepository.findByIsPublicTrue();
+                businessRepository.findAll();
 
         assertThat(ownedBusinesses)
                 .extracting(Business::getId)
@@ -55,11 +55,7 @@ class BusinessRepositoryTest extends AbstractRepositoryTest {
 
         assertThat(publicBusinesses)
                 .extracting(Business::getId)
-                .contains(ownedPublic.getId());
-
-        assertThat(publicBusinesses)
-                .extracting(Business::getId)
-                .doesNotContain(ownedPrivate.getId());
+                .contains(ownedPublic.getId(), ownedPrivate.getId());
     }
 
     private Business createBusiness(

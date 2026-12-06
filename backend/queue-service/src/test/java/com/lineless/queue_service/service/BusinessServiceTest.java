@@ -64,7 +64,7 @@ class BusinessServiceTest {
     }
 
     @Test
-    void shouldCreateBusiness() {
+    void shouldCreateBusinessAsPublicEvenWhenRequestMarksItPrivate() {
         UUID ownerId = UUID.randomUUID();
 
         when(businessRepository.save(any(Business.class)))
@@ -79,7 +79,7 @@ class BusinessServiceTest {
                 "Address",
                 "123456",
                 "Asia/Colombo",
-                true
+                false
         );
 
         assertThat(created.getCreatedByUserId()).isEqualTo(ownerId);
@@ -166,7 +166,7 @@ class BusinessServiceTest {
 
         assertThat(updated.getName()).isEqualTo("New Name");
         assertThat(updated.getDescription()).isEqualTo("New Description");
-        assertThat(updated.isPublic()).isFalse();
+        assertThat(updated.isPublic()).isTrue();
         assertThat(updated.getCreatedByUserId()).isEqualTo(ownerId);
     }
 
@@ -259,7 +259,7 @@ class BusinessServiceTest {
     }
 
     @Test
-    void shouldReturnPublicBusinessButHidePrivateBusinessFromItsCreator() {
+    void shouldReturnBusinessRegardlessOfItsPublicFlag() {
         UUID ownerId = UUID.randomUUID();
         UUID otherUserId = UUID.randomUUID();
         UUID privateBusinessId = UUID.randomUUID();
@@ -274,26 +274,18 @@ class BusinessServiceTest {
         when(businessRepository.findById(publicBusiness.getId()))
                 .thenReturn(Optional.of(publicBusiness));
 
-        assertThatThrownBy(() -> businessService.getBusinessVisibleToUser(privateBusinessId, ownerId))
-                .isInstanceOf(BusinessNotFoundException.class);
+        assertThat(businessService.getBusinessVisibleToUser(privateBusinessId, ownerId))
+                .isSameAs(privateBusiness);
         assertThat(businessService.getBusinessVisibleToUser(publicBusiness.getId(), otherUserId))
                 .isSameAs(publicBusiness);
     }
 
     @Test
-    void shouldHidePrivateBusinessUsingTheNotFoundException() {
-        UUID privateBusinessId = UUID.randomUUID();
-        Business privateBusiness = createBusiness(UUID.randomUUID(), "Private");
-        privateBusiness.setPublic(false);
-        when(businessRepository.findById(privateBusinessId))
-                .thenReturn(Optional.of(privateBusiness));
+    void shouldReturnNotFoundForMissingBusiness() {
         UUID missingBusinessId = UUID.randomUUID();
         when(businessRepository.findById(missingBusinessId))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> businessService.getBusinessVisibleToUser(
-                privateBusinessId, UUID.randomUUID()
-        )).isInstanceOf(BusinessNotFoundException.class);
         assertThatThrownBy(() -> businessService.getBusinessVisibleToUser(
                 missingBusinessId, UUID.randomUUID()
         )).isInstanceOf(BusinessNotFoundException.class);
@@ -374,13 +366,16 @@ class BusinessServiceTest {
     }
 
     @Test
-    void shouldListPublicBusinesses() {
+    void shouldListAllBusinessesRegardlessOfPublicFlag() {
+        Business publicBusiness = createBusiness(UUID.randomUUID(), "Public One");
+        Business legacyPrivateBusiness = createBusiness(UUID.randomUUID(), "Legacy Private");
+        legacyPrivateBusiness.setPublic(false);
         List<Business> businesses = List.of(
-                createBusiness(UUID.randomUUID(), "Public One"),
-                createBusiness(UUID.randomUUID(), "Public Two")
+                publicBusiness,
+                legacyPrivateBusiness
         );
 
-        when(businessRepository.findByIsPublicTrue())
+        when(businessRepository.findAll())
                 .thenReturn(businesses);
 
         assertThat(businessService.getPublicBusinesses())

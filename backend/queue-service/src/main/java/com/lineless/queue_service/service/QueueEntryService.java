@@ -456,11 +456,6 @@ public class QueueEntryService {
 
         QueueSession session = queueSessionRepository.findById(sessionId)
                 .orElseThrow(() -> sessionNotFound(sessionId));
-        Business business = session.getQueue().getBusiness();
-        if (!BusinessVisibility.isVisible(business)) {
-            throw sessionNotFound(sessionId);
-        }
-
         return createSessionSummary(sessionId, session);
     }
 
@@ -503,10 +498,6 @@ public class QueueEntryService {
                         "Queue session not found: " + sessionId,
                         QueueValidationCategory.NOT_FOUND
                 ));
-        if (!BusinessVisibility.isVisible(session.getQueue().getBusiness())) {
-            throw sessionNotFound(sessionId);
-        }
-
         return queueEntryRepository
                 .findBySessionIdAndCustomerUserIdOrderByTicketNumberAsc(sessionId, customerUserId)
                 .stream()

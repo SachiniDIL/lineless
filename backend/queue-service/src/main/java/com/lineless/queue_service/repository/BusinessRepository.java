@@ -10,5 +10,4 @@ public interface BusinessRepository extends JpaRepository<Business, UUID> {
 
     List<Business> findByCreatedByUserId(UUID ownerUserId);
 
-    List<Business> findByIsPublicTrue();
 }

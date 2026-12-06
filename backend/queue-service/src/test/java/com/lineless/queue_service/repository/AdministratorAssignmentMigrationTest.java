@@ -10,6 +10,8 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.flywaydb.core.Flyway;
+import javax.sql.DataSource;
 
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -31,6 +33,49 @@ class AdministratorAssignmentMigrationTest extends AbstractRepositoryTest {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void shouldMakeExistingBusinessesPublicWhenMigrationRuns() {
+        String schema = "business_public_migration_" + UUID.randomUUID().toString().replace("-", "");
+        try {
+            Flyway.configure()
+                    .dataSource(dataSource)
+                    .schemas(schema)
+                    .defaultSchema(schema)
+                    .locations("classpath:db/migration")
+                    .target("3")
+                    .load()
+                    .migrate();
+
+            UUID businessId = UUID.randomUUID();
+            JdbcTemplate migrationJdbc = new JdbcTemplate(dataSource);
+            migrationJdbc.update(
+                    "INSERT INTO " + schema + ".businesses "
+                            + "(id, created_by_user_id, name, is_public) VALUES (?, ?, ?, FALSE)",
+                    businessId, UUID.randomUUID(), "Legacy private business"
+            );
+
+            Flyway.configure()
+                    .dataSource(dataSource)
+                    .schemas(schema)
+                    .defaultSchema(schema)
+                    .locations("classpath:db/migration")
+                    .load()
+                    .migrate();
+
+            assertThat(migrationJdbc.queryForObject(
+                    "SELECT is_public FROM " + schema + ".businesses WHERE id = ?",
+                    Boolean.class,
+                    businessId
+            )).isTrue();
+        } finally {
+            new JdbcTemplate(dataSource).execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        }
+    }
 
     @Test
     void shouldRenameCreatorColumnAndCreateAssignmentTables() {

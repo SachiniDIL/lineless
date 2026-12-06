@@ -855,48 +855,18 @@ class QueueServiceTest {
     }
 
     @Test
-    void shouldHideQueuesOfPrivateBusinessFromItsCreator() {
-        UUID ownerId = UUID.randomUUID();
-        UUID businessId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, businessId);
-        business.setPublic(false);
-
-        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
-
-        assertThatThrownBy(() -> queueService.getQueuesVisibleToUser(businessId, ownerId))
-                .isInstanceOf(BusinessNotFoundException.class);
-
-        verify(queueRepository, never()).findByBusinessId(businessId);
-    }
-
-    @Test
-    void shouldHideQueuesOfPrivateBusinessFromNonOwner() {
-        UUID ownerId = UUID.randomUUID();
-        UUID businessId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, businessId);
-        business.setPublic(false);
-
-        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
-
-        assertThatThrownBy(() -> queueService.getQueuesVisibleToUser(
-                businessId,
-                UUID.randomUUID()
-        )).isInstanceOf(BusinessNotFoundException.class);
-
-        verify(queueRepository, never()).findByBusinessId(businessId);
-    }
-
-    @Test
-    void shouldHideQueuesOfPrivateBusinessFromAnonymousUser() {
+    void shouldListQueuesWhenBusinessPublicFlagIsFalse() {
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
         business.setPublic(false);
+        Queue queue = createQueue(UUID.randomUUID(), business, "Legacy Private Queue");
+
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
 
-        assertThatThrownBy(() -> queueService.getQueuesVisibleToUser(businessId, null))
-                .isInstanceOf(BusinessNotFoundException.class);
-
-        verify(queueRepository, never()).findByBusinessId(businessId);
+        assertThat(queueService.getQueuesVisibleToUser(businessId, null))
+                .containsExactly(queue);
+        verify(queueRepository).findByBusinessId(businessId);
     }
 
     @Test

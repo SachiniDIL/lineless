@@ -69,7 +69,7 @@ public class QueueSessionService {
 
         Queue queue = queueRepository.findById(queueId)
                 .orElseThrow(() -> new QueueNotFoundException(queueId));
-        if (!queue.isActive() || !BusinessVisibility.isVisible(queue.getBusiness())) {
+        if (!queue.isActive()) {
             throw new QueueNotFoundException(queueId);
         }
 
