@@ -15,6 +15,7 @@ import com.lineless.queue_service.repository.QueueOperationRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -22,6 +23,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -40,6 +42,7 @@ public class QueueEntryService {
     private final QueueOperationRepository queueOperationRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final Clock clock;
+    private final AdministratorAuthorizationService administratorAuthorizationService;
 
     @Transactional
     public QueueEntry joinQueue(UUID sessionId, UUID customerUserId) {
@@ -115,15 +118,20 @@ public class QueueEntryService {
     }
 
     @Transactional
-    public QueueEntry callNext(UUID sessionId, UUID actingAdministratorUserId) {
+    public QueueEntry callNext(
+            UUID sessionId,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
         requireId(sessionId, "session ID");
-        requireId(actingAdministratorUserId, "administrator user ID");
+        requireId(actingUserId, "administrator user ID");
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
                         "Queue session not found: " + sessionId,
                         QueueValidationCategory.NOT_FOUND
                 ));
+        requireQueueManagement(session, actingUserId, authorities);
 
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
@@ -173,7 +181,7 @@ public class QueueEntryService {
         QueueOperation operation = BeanUtils.instantiateClass(QueueOperation.class);
         operation.setQueueEntry(savedEntry);
         operation.setOperationType(QueueOperationType.CALLED);
-        operation.setPerformedByUserId(actingAdministratorUserId);
+        operation.setPerformedByUserId(actingUserId);
         queueOperationRepository.save(operation);
 
         OutboxEvent outboxEvent = BeanUtils.instantiateClass(OutboxEvent.class);
@@ -190,17 +198,19 @@ public class QueueEntryService {
     public QueueEntry completeEntry(
             UUID sessionId,
             UUID entryId,
-            UUID actingAdministratorUserId
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
     ) {
         requireId(sessionId, "session ID");
         requireId(entryId, "entry ID");
-        requireId(actingAdministratorUserId, "administrator user ID");
+        requireId(actingUserId, "administrator user ID");
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
                         "Queue session not found: " + sessionId,
                         QueueValidationCategory.NOT_FOUND
                 ));
+        requireQueueManagement(session, actingUserId, authorities);
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
                     "Cannot complete an entry in a session with status " + session.getStatus(),
@@ -227,7 +237,7 @@ public class QueueEntryService {
         QueueOperation operation = BeanUtils.instantiateClass(QueueOperation.class);
         operation.setQueueEntry(savedEntry);
         operation.setOperationType(QueueOperationType.COMPLETED);
-        operation.setPerformedByUserId(actingAdministratorUserId);
+        operation.setPerformedByUserId(actingUserId);
         queueOperationRepository.save(operation);
 
         OutboxEvent outboxEvent = BeanUtils.instantiateClass(OutboxEvent.class);
@@ -244,17 +254,19 @@ public class QueueEntryService {
     public QueueEntry skipEntry(
             UUID sessionId,
             UUID entryId,
-            UUID actingAdministratorUserId
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
     ) {
         requireId(sessionId, "session ID");
         requireId(entryId, "entry ID");
-        requireId(actingAdministratorUserId, "administrator user ID");
+        requireId(actingUserId, "administrator user ID");
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
                         "Queue session not found: " + sessionId,
                         QueueValidationCategory.NOT_FOUND
                 ));
+        requireQueueManagement(session, actingUserId, authorities);
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
                     "Cannot skip an entry in a session with status " + session.getStatus(),
@@ -280,7 +292,7 @@ public class QueueEntryService {
         QueueOperation operation = BeanUtils.instantiateClass(QueueOperation.class);
         operation.setQueueEntry(savedEntry);
         operation.setOperationType(QueueOperationType.SKIPPED);
-        operation.setPerformedByUserId(actingAdministratorUserId);
+        operation.setPerformedByUserId(actingUserId);
         queueOperationRepository.save(operation);
 
         OutboxEvent outboxEvent = BeanUtils.instantiateClass(OutboxEvent.class);
@@ -352,17 +364,19 @@ public class QueueEntryService {
     public QueueEntry recallEntry(
             UUID sessionId,
             UUID entryId,
-            UUID actingAdministratorUserId
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
     ) {
         requireId(sessionId, "session ID");
         requireId(entryId, "entry ID");
-        requireId(actingAdministratorUserId, "administrator user ID");
+        requireId(actingUserId, "acting user ID");
 
         QueueSession session = queueSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new QueueValidationException(
                         "Queue session not found: " + sessionId,
                         QueueValidationCategory.NOT_FOUND
                 ));
+        requireQueueManagement(session, actingUserId, authorities);
         if (session.getStatus() != QueueSessionStatus.OPEN) {
             throw new QueueValidationException(
                     "Cannot recall an entry in a session with status " + session.getStatus(),
@@ -402,7 +416,7 @@ public class QueueEntryService {
         QueueOperation operation = BeanUtils.instantiateClass(QueueOperation.class);
         operation.setQueueEntry(savedEntry);
         operation.setOperationType(QueueOperationType.RECALLED);
-        operation.setPerformedByUserId(actingAdministratorUserId);
+        operation.setPerformedByUserId(actingUserId);
         queueOperationRepository.save(operation);
 
         OutboxEvent outboxEvent = BeanUtils.instantiateClass(OutboxEvent.class);
@@ -413,6 +427,21 @@ public class QueueEntryService {
         outboxEventRepository.save(outboxEvent);
 
         return savedEntry;
+    }
+
+    private void requireQueueManagement(
+            QueueSession session,
+            UUID actingUserId,
+            Collection<? extends GrantedAuthority> authorities
+    ) {
+        UUID businessId = session.getQueue().getBusiness().getId();
+        UUID queueId = session.getQueue().getId();
+        administratorAuthorizationService.requireQueueManagement(
+                actingUserId,
+                authorities,
+                businessId,
+                queueId
+        );
     }
 
     @Transactional(readOnly = true)

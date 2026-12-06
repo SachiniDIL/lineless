@@ -6,40 +6,48 @@ import com.lineless.queue_service.entity.Queue;
 import com.lineless.queue_service.entity.QueueEntry;
 import com.lineless.queue_service.entity.QueueOperation;
 import com.lineless.queue_service.entity.QueueSession;
-import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
 import com.lineless.queue_service.dto.responses.MyQueueEntryResponse;
+import com.lineless.queue_service.dto.responses.QueueSessionSummaryResponse;
 import com.lineless.queue_service.dto.responses.SessionQueueEntryResponse;
 import com.lineless.queue_service.enums.QueueEntryStatus;
 import com.lineless.queue_service.enums.QueueOperationType;
 import com.lineless.queue_service.enums.QueueSessionStatus;
+import com.lineless.queue_service.exception.QueueAccessDeniedException;
 import com.lineless.queue_service.exception.QueueValidationCategory;
 import com.lineless.queue_service.exception.QueueValidationException;
+import com.lineless.queue_service.repository.BusinessAdminAssignmentRepository;
 import com.lineless.queue_service.repository.OutboxEventRepository;
+import com.lineless.queue_service.repository.QueueAdminAssignmentRepository;
 import com.lineless.queue_service.repository.QueueEntryRepository;
 import com.lineless.queue_service.repository.QueueOperationRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.time.LocalDate;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -64,6 +72,12 @@ class QueueEntryServiceTest {
     @Mock
     private OutboxEventRepository outboxEventRepository;
 
+    @Mock
+    private BusinessAdminAssignmentRepository businessAdminAssignmentRepository;
+
+    @Mock
+    private QueueAdminAssignmentRepository queueAdminAssignmentRepository;
+
     private QueueEntryService queueEntryService;
 
     private static final Instant CALL_TIME = Instant.parse("2031-03-10T08:30:00Z");
@@ -75,8 +89,13 @@ class QueueEntryServiceTest {
                 queueSessionRepository,
                 queueOperationRepository,
                 outboxEventRepository,
-                Clock.fixed(CALL_TIME, ZoneOffset.UTC)
+                Clock.fixed(CALL_TIME, ZoneOffset.UTC),
+                createAuthorizationService()
         );
+        lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(any(), any()))
+                .thenReturn(true);
+        lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(any(), any(), any()))
+                .thenReturn(true);
         lenient().when(queueEntryRepository.saveAndFlush(any(QueueEntry.class)))
                 .thenAnswer(invocation -> {
                     QueueEntry entry = invocation.getArgument(0);
@@ -360,7 +379,7 @@ class QueueEntryServiceTest {
                 session.getId(), QueueEntryStatus.WAITING
         )).thenReturn(Optional.of(lowestTicket));
 
-        QueueEntry calledEntry = queueEntryService.callNext(
+        QueueEntry calledEntry = callNext(
                 session.getId(), administratorUserId
         );
 
@@ -418,7 +437,7 @@ class QueueEntryServiceTest {
                 session, 1, QueueEntryStatus.WAITING
         )));
 
-        QueueEntry result = queueEntryService.callNext(
+        QueueEntry result = callNext(
                 session.getId(), UUID.randomUUID()
         );
 
@@ -433,7 +452,8 @@ class QueueEntryServiceTest {
                 queueSessionRepository,
                 queueOperationRepository,
                 outboxEventRepository,
-                Clock.fixed(afterStart, ZoneOffset.UTC)
+                Clock.fixed(afterStart, ZoneOffset.UTC),
+                createAuthorizationService()
         );
         QueueSession session = createSession(10, 1);
         session.setScheduledStartAt(CALL_TIME);
@@ -441,7 +461,7 @@ class QueueEntryServiceTest {
                 session, 1, QueueEntryStatus.WAITING
         )));
 
-        QueueEntry result = queueEntryService.callNext(
+        QueueEntry result = callNext(
                 session.getId(), UUID.randomUUID()
         );
 
@@ -455,14 +475,15 @@ class QueueEntryServiceTest {
                 queueSessionRepository,
                 queueOperationRepository,
                 outboxEventRepository,
-                Clock.fixed(CALL_TIME.minusNanos(1), ZoneOffset.UTC)
+                Clock.fixed(CALL_TIME.minusNanos(1), ZoneOffset.UTC),
+                createAuthorizationService()
         );
         QueueSession session = createSession(10, 1);
         session.setScheduledStartAt(CALL_TIME);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
 
-        assertThatThrownBy(() -> queueEntryService.callNext(
+        assertThatThrownBy(() -> callNext(
                 session.getId(), UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("before the session starts");
@@ -483,7 +504,7 @@ class QueueEntryServiceTest {
                 session, 2, QueueEntryStatus.CALLED
         )));
 
-        assertThatThrownBy(() -> queueEntryService.callNext(
+        assertThatThrownBy(() -> callNext(
                 session.getId(), UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("already being called");
@@ -508,7 +529,7 @@ class QueueEntryServiceTest {
                 session.getId(), QueueEntryStatus.WAITING
         )).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.callNext(
+        assertThatThrownBy(() -> callNext(
                 session.getId(), UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("No waiting queue entries");
@@ -522,7 +543,7 @@ class QueueEntryServiceTest {
         when(queueSessionRepository.findByIdForUpdate(sessionId))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.callNext(
+        assertThatThrownBy(() -> callNext(
                 sessionId, UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue session not found");
@@ -543,7 +564,7 @@ class QueueEntryServiceTest {
             when(queueSessionRepository.findByIdForUpdate(session.getId()))
                     .thenReturn(Optional.of(session));
 
-            assertThatThrownBy(() -> queueEntryService.callNext(
+            assertThatThrownBy(() -> callNext(
                     session.getId(), UUID.randomUUID()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
@@ -555,10 +576,10 @@ class QueueEntryServiceTest {
 
     @Test
     void shouldRejectCallWhenSessionOrAdministratorIdIsMissing() {
-        assertThatThrownBy(() -> queueEntryService.callNext(null, UUID.randomUUID()))
+        assertThatThrownBy(() -> callNext(null, UUID.randomUUID()))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("session ID");
-        assertThatThrownBy(() -> queueEntryService.callNext(UUID.randomUUID(), null))
+        assertThatThrownBy(() -> callNext(UUID.randomUUID(), null))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("administrator user ID");
 
@@ -580,7 +601,7 @@ class QueueEntryServiceTest {
         when(queueEntryRepository.findByIdAndSessionId(entry.getId(), session.getId()))
                 .thenReturn(Optional.of(entry));
 
-        QueueEntry completedEntry = queueEntryService.completeEntry(
+        QueueEntry completedEntry = completeEntry(
                 session.getId(),
                 entry.getId(),
                 administratorUserId
@@ -635,15 +656,15 @@ class QueueEntryServiceTest {
         UUID entryId = UUID.randomUUID();
         UUID administratorUserId = UUID.randomUUID();
 
-        assertThatThrownBy(() -> queueEntryService.completeEntry(
+        assertThatThrownBy(() -> completeEntry(
                 null, entryId, administratorUserId
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("session ID");
-        assertThatThrownBy(() -> queueEntryService.completeEntry(
+        assertThatThrownBy(() -> completeEntry(
                 sessionId, null, administratorUserId
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("entry ID");
-        assertThatThrownBy(() -> queueEntryService.completeEntry(
+        assertThatThrownBy(() -> completeEntry(
                 sessionId, entryId, null
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("administrator user ID");
@@ -662,7 +683,7 @@ class QueueEntryServiceTest {
         when(queueSessionRepository.findByIdForUpdate(sessionId))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.completeEntry(
+        assertThatThrownBy(() -> completeEntry(
                 sessionId, UUID.randomUUID(), UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue session not found");
@@ -683,7 +704,7 @@ class QueueEntryServiceTest {
             when(queueSessionRepository.findByIdForUpdate(session.getId()))
                     .thenReturn(Optional.of(session));
 
-            assertThatThrownBy(() -> queueEntryService.completeEntry(
+            assertThatThrownBy(() -> completeEntry(
                     session.getId(), UUID.randomUUID(), UUID.randomUUID()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
@@ -702,7 +723,7 @@ class QueueEntryServiceTest {
         when(queueEntryRepository.findByIdAndSessionId(entryId, session.getId()))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.completeEntry(
+        assertThatThrownBy(() -> completeEntry(
                 session.getId(), entryId, UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue entry not found in session");
@@ -726,7 +747,7 @@ class QueueEntryServiceTest {
             doReturn(Optional.of(entry)).when(queueEntryRepository)
                     .findByIdAndSessionId(entry.getId(), session.getId());
 
-            assertThatThrownBy(() -> queueEntryService.completeEntry(
+            assertThatThrownBy(() -> completeEntry(
                     session.getId(), entry.getId(), UUID.randomUUID()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
@@ -745,7 +766,7 @@ class QueueEntryServiceTest {
         when(queueEntryRepository.findByIdAndSessionId(entry.getId(), session.getId()))
                 .thenReturn(Optional.of(entry));
 
-        QueueEntry skippedEntry = queueEntryService.skipEntry(
+        QueueEntry skippedEntry = skipEntry(
                 session.getId(), entry.getId(), administratorUserId
         );
 
@@ -797,15 +818,15 @@ class QueueEntryServiceTest {
         UUID entryId = UUID.randomUUID();
         UUID administratorUserId = UUID.randomUUID();
 
-        assertThatThrownBy(() -> queueEntryService.skipEntry(
+        assertThatThrownBy(() -> skipEntry(
                 null, entryId, administratorUserId
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("session ID");
-        assertThatThrownBy(() -> queueEntryService.skipEntry(
+        assertThatThrownBy(() -> skipEntry(
                 sessionId, null, administratorUserId
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("entry ID");
-        assertThatThrownBy(() -> queueEntryService.skipEntry(
+        assertThatThrownBy(() -> skipEntry(
                 sessionId, entryId, null
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("administrator user ID");
@@ -824,7 +845,7 @@ class QueueEntryServiceTest {
         when(queueSessionRepository.findByIdForUpdate(sessionId))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.skipEntry(
+        assertThatThrownBy(() -> skipEntry(
                 sessionId, UUID.randomUUID(), UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue session not found");
@@ -845,7 +866,7 @@ class QueueEntryServiceTest {
             when(queueSessionRepository.findByIdForUpdate(session.getId()))
                     .thenReturn(Optional.of(session));
 
-            assertThatThrownBy(() -> queueEntryService.skipEntry(
+            assertThatThrownBy(() -> skipEntry(
                     session.getId(), UUID.randomUUID(), UUID.randomUUID()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
@@ -864,7 +885,7 @@ class QueueEntryServiceTest {
         when(queueEntryRepository.findByIdAndSessionId(entryId, session.getId()))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.skipEntry(
+        assertThatThrownBy(() -> skipEntry(
                 session.getId(), entryId, UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue entry not found in session");
@@ -888,7 +909,7 @@ class QueueEntryServiceTest {
             doReturn(Optional.of(entry)).when(queueEntryRepository)
                     .findByIdAndSessionId(entry.getId(), session.getId());
 
-            assertThatThrownBy(() -> queueEntryService.skipEntry(
+            assertThatThrownBy(() -> skipEntry(
                     session.getId(), entry.getId(), UUID.randomUUID()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
@@ -1093,7 +1114,7 @@ class QueueEntryServiceTest {
                 session.getId(), QueueEntryStatus.CALLED
         )).thenReturn(Optional.empty());
 
-        QueueEntry recalledEntry = queueEntryService.recallEntry(
+        QueueEntry recalledEntry = recallEntry(
                 session.getId(), entry.getId(), administratorUserId
         );
 
@@ -1140,24 +1161,216 @@ class QueueEntryServiceTest {
                 .findByIdAndSessionId(entry.getId(), session.getId());
     }
 
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldAuthorizeBusinessAdminForEveryAdministratorOperation(
+            AdminOperation operation
+    ) {
+        UUID userId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = prepareAdministratorOperation(operation, session);
+
+        assertThat(performAdministratorOperation(
+                operation, session, entry, userId, authorities("ROLE_BUSINESS_ADMIN")
+        )).isNotNull();
+
+        verify(businessAdminAssignmentRepository).existsActiveAssignment(
+                userId,
+                session.getQueue().getBusiness().getId()
+        );
+        verifyNoInteractions(queueAdminAssignmentRepository);
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldAuthorizeAssignedQueueAdminForEveryAdministratorOperation(
+            AdminOperation operation
+    ) {
+        UUID userId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = prepareAdministratorOperation(operation, session);
+
+        assertThat(performAdministratorOperation(
+                operation, session, entry, userId, authorities("ROLE_QUEUE_ADMIN")
+        )).isNotNull();
+
+        verify(queueAdminAssignmentRepository).existsActiveAssignment(
+                userId,
+                session.getQueue().getBusiness().getId(),
+                session.getQueue().getId()
+        );
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldDenyQueueAdminForUnassignedQueueAndRevokedAssignments(
+            AdminOperation operation
+    ) {
+        UUID userId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = prepareAdministratorOperation(operation, session);
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                userId,
+                session.getQueue().getBusiness().getId(),
+                session.getQueue().getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> performAdministratorOperation(
+                operation, session, entry, userId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoAdminOperationWrites();
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldDenyQueueAdminWhenQueueIsAssignedToAnotherAdministrator(
+            AdminOperation operation
+    ) {
+        UUID userId = UUID.randomUUID();
+        UUID otherAdminId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = prepareAdministratorOperation(operation, session);
+        UUID businessId = session.getQueue().getBusiness().getId();
+        UUID queueId = session.getQueue().getId();
+        lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(
+                otherAdminId, businessId, queueId
+        )).thenReturn(true);
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                userId, businessId, queueId
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> performAdministratorOperation(
+                operation, session, entry, userId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verify(queueAdminAssignmentRepository).existsActiveAssignment(
+                userId, businessId, queueId
+        );
+        verifyNoAdminOperationWrites();
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldDenyQueueAdminForQueueAssignedInAnotherBusiness(
+            AdminOperation operation
+    ) {
+        UUID userId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = prepareAdministratorOperation(operation, session);
+        UUID otherBusinessId = UUID.randomUUID();
+        UUID otherQueueId = UUID.randomUUID();
+        assertThat(otherBusinessId).isNotEqualTo(session.getQueue().getBusiness().getId());
+        assertThat(otherQueueId).isNotEqualTo(session.getQueue().getId());
+        lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(
+                userId, otherBusinessId, otherQueueId
+        )).thenReturn(true);
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                userId,
+                session.getQueue().getBusiness().getId(),
+                session.getQueue().getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> performAdministratorOperation(
+                operation, session, entry, userId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoAdminOperationWrites();
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldDenyQueueAdminWhenParentBusinessAssignmentIsRevoked(
+            AdminOperation operation
+    ) {
+        assertQueueAdminAssignmentRevocationDenies(operation);
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldDenyQueueAdminWhenChildQueueAssignmentIsRevoked(
+            AdminOperation operation
+    ) {
+        assertQueueAdminAssignmentRevocationDenies(operation);
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldDenyBusinessCreatorWithoutAnActiveAdministratorAssignment(
+            AdminOperation operation
+    ) {
+        QueueSession session = createSession(10, 1);
+        UUID creatorId = session.getQueue().getBusiness().getCreatedByUserId();
+        QueueEntry entry = prepareAdministratorOperation(operation, session);
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                creatorId,
+                session.getQueue().getBusiness().getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> performAdministratorOperation(
+                operation, session, entry, creatorId, authorities("ROLE_BUSINESS_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoAdminOperationWrites();
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldDenyPlatformAdminWithoutAdministratorRole(
+            AdminOperation operation
+    ) {
+        UUID userId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = prepareAdministratorOperation(operation, session);
+
+        assertThatThrownBy(() -> performAdministratorOperation(
+                operation, session, entry, userId, authorities("ROLE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoInteractions(
+                businessAdminAssignmentRepository,
+                queueAdminAssignmentRepository
+        );
+        verifyNoAdminOperationWrites();
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminOperation.class)
+    void shouldPreferBusinessAdminAssignmentForDualRoleUser(
+            AdminOperation operation
+    ) {
+        UUID userId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = prepareAdministratorOperation(operation, session);
+
+        assertThat(performAdministratorOperation(
+                operation,
+                session,
+                entry,
+                userId,
+                authorities("ROLE_BUSINESS_ADMIN", "ROLE_QUEUE_ADMIN")
+        )).isNotNull();
+
+        verify(businessAdminAssignmentRepository).existsActiveAssignment(
+                userId,
+                session.getQueue().getBusiness().getId()
+        );
+        verifyNoInteractions(queueAdminAssignmentRepository);
+    }
+
     @Test
     void shouldRejectRecallingWhenAnyIdIsMissing() {
         UUID sessionId = UUID.randomUUID();
         UUID entryId = UUID.randomUUID();
         UUID administratorUserId = UUID.randomUUID();
 
-        assertThatThrownBy(() -> queueEntryService.recallEntry(
+        assertThatThrownBy(() -> recallEntry(
                 null, entryId, administratorUserId
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("session ID");
-        assertThatThrownBy(() -> queueEntryService.recallEntry(
+        assertThatThrownBy(() -> recallEntry(
                 sessionId, null, administratorUserId
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("entry ID");
-        assertThatThrownBy(() -> queueEntryService.recallEntry(
+        assertThatThrownBy(() -> recallEntry(
                 sessionId, entryId, null
         )).isInstanceOf(QueueValidationException.class)
-                .hasMessageContaining("administrator user ID");
+                .hasMessageContaining("acting user ID");
 
         verifyNoInteractions(
                 queueSessionRepository,
@@ -1173,7 +1386,7 @@ class QueueEntryServiceTest {
         when(queueSessionRepository.findByIdForUpdate(sessionId))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.recallEntry(
+        assertThatThrownBy(() -> recallEntry(
                 sessionId, UUID.randomUUID(), UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue session not found");
@@ -1194,7 +1407,7 @@ class QueueEntryServiceTest {
             when(queueSessionRepository.findByIdForUpdate(session.getId()))
                     .thenReturn(Optional.of(session));
 
-            assertThatThrownBy(() -> queueEntryService.recallEntry(
+            assertThatThrownBy(() -> recallEntry(
                     session.getId(), UUID.randomUUID(), UUID.randomUUID()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
@@ -1213,7 +1426,7 @@ class QueueEntryServiceTest {
         when(queueEntryRepository.findByIdAndSessionId(entryId, session.getId()))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> queueEntryService.recallEntry(
+        assertThatThrownBy(() -> recallEntry(
                 session.getId(), entryId, UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue entry not found in session");
@@ -1237,7 +1450,7 @@ class QueueEntryServiceTest {
             doReturn(Optional.of(entry)).when(queueEntryRepository)
                     .findByIdAndSessionId(entry.getId(), session.getId());
 
-            assertThatThrownBy(() -> queueEntryService.recallEntry(
+            assertThatThrownBy(() -> recallEntry(
                     session.getId(), entry.getId(), UUID.randomUUID()
             )).isInstanceOf(QueueValidationException.class)
                     .hasMessageContaining(status.name());
@@ -1259,7 +1472,7 @@ class QueueEntryServiceTest {
                 session.getId(), QueueEntryStatus.CALLED
         )).thenReturn(Optional.of(calledEntry));
 
-        assertThatThrownBy(() -> queueEntryService.recallEntry(
+        assertThatThrownBy(() -> recallEntry(
                 session.getId(), skippedEntry.getId(), UUID.randomUUID()
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("already being called");
@@ -1702,6 +1915,131 @@ class QueueEntryServiceTest {
 
         verifyNoInteractions(queueEntryRepository);
         verifyNoCallWrites();
+    }
+
+    private QueueEntry prepareAdministratorOperation(
+            AdminOperation operation,
+            QueueSession session
+    ) {
+        when(queueSessionRepository.findByIdForUpdate(session.getId()))
+                .thenReturn(Optional.of(session));
+        QueueEntryStatus status = switch (operation) {
+            case CALL_NEXT -> QueueEntryStatus.WAITING;
+            case COMPLETE, SKIP -> QueueEntryStatus.CALLED;
+            case RECALL -> QueueEntryStatus.SKIPPED;
+        };
+        QueueEntry entry = createQueueEntry(session, 1, status);
+        if (operation == AdminOperation.CALL_NEXT) {
+            lenient().when(queueEntryRepository
+                    .findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                            session.getId(), QueueEntryStatus.CALLED
+                    )).thenReturn(Optional.empty());
+            lenient().when(queueEntryRepository
+                    .findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                            session.getId(), QueueEntryStatus.WAITING
+                    )).thenReturn(Optional.of(entry));
+        } else {
+            lenient().when(queueEntryRepository.findByIdAndSessionId(
+                    entry.getId(), session.getId()
+            )).thenReturn(Optional.of(entry));
+            if (operation == AdminOperation.RECALL) {
+                lenient().when(queueEntryRepository
+                        .findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
+                                session.getId(), QueueEntryStatus.CALLED
+                        )).thenReturn(Optional.empty());
+            }
+        }
+        return entry;
+    }
+
+    private QueueEntry performAdministratorOperation(
+            AdminOperation operation,
+            QueueSession session,
+            QueueEntry entry,
+            UUID userId,
+            Collection<GrantedAuthority> authorities
+    ) {
+        return switch (operation) {
+            case CALL_NEXT -> queueEntryService.callNext(
+                    session.getId(), userId, authorities
+            );
+            case COMPLETE -> queueEntryService.completeEntry(
+                    session.getId(), entry.getId(), userId, authorities
+            );
+            case SKIP -> queueEntryService.skipEntry(
+                    session.getId(), entry.getId(), userId, authorities
+            );
+            case RECALL -> queueEntryService.recallEntry(
+                    session.getId(), entry.getId(), userId, authorities
+            );
+        };
+    }
+
+    private void assertQueueAdminAssignmentRevocationDenies(AdminOperation operation) {
+        UUID userId = UUID.randomUUID();
+        QueueSession session = createSession(10, 1);
+        QueueEntry entry = prepareAdministratorOperation(operation, session);
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                userId,
+                session.getQueue().getBusiness().getId(),
+                session.getQueue().getId()
+        )).thenReturn(false);
+
+        assertThatThrownBy(() -> performAdministratorOperation(
+                operation, session, entry, userId, authorities("ROLE_QUEUE_ADMIN")
+        )).isInstanceOf(QueueAccessDeniedException.class);
+        verifyNoAdminOperationWrites();
+    }
+
+    private Collection<GrantedAuthority> authorities(String... roles) {
+        return java.util.Arrays.stream(roles)
+                .map(SimpleGrantedAuthority::new)
+                .map(authority -> (GrantedAuthority) authority)
+                .toList();
+    }
+
+    private AdministratorAuthorizationService createAuthorizationService() {
+        return new AdministratorAuthorizationService(
+                businessAdminAssignmentRepository,
+                queueAdminAssignmentRepository
+        );
+    }
+
+    private QueueEntry callNext(UUID sessionId, UUID actingUserId) {
+        return queueEntryService.callNext(
+                sessionId, actingUserId, authorities("ROLE_BUSINESS_ADMIN")
+        );
+    }
+
+    private QueueEntry completeEntry(UUID sessionId, UUID entryId, UUID actingUserId) {
+        return queueEntryService.completeEntry(
+                sessionId, entryId, actingUserId, authorities("ROLE_BUSINESS_ADMIN")
+        );
+    }
+
+    private QueueEntry skipEntry(UUID sessionId, UUID entryId, UUID actingUserId) {
+        return queueEntryService.skipEntry(
+                sessionId, entryId, actingUserId, authorities("ROLE_BUSINESS_ADMIN")
+        );
+    }
+
+    private QueueEntry recallEntry(UUID sessionId, UUID entryId, UUID actingUserId) {
+        return queueEntryService.recallEntry(
+                sessionId, entryId, actingUserId, authorities("ROLE_BUSINESS_ADMIN")
+        );
+    }
+
+    private void verifyNoAdminOperationWrites() {
+        verify(queueEntryRepository, never()).save(any(QueueEntry.class));
+        verify(queueOperationRepository, never()).save(any(QueueOperation.class));
+        verify(outboxEventRepository, never()).save(any(OutboxEvent.class));
+    }
+
+    private enum AdminOperation {
+        CALL_NEXT,
+        COMPLETE,
+        SKIP,
+        RECALL
     }
 
     private void stubJoinChecks(QueueSession session, UUID customerUserId, long activeCount) {

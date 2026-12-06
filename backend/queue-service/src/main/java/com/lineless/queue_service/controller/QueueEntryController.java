@@ -44,6 +44,58 @@ public class QueueEntryController {
         return toResponse(entry);
     }
 
+    @PostMapping("/sessions/{sessionId}/entries/call-next")
+    public MyQueueEntryResponse callNext(@PathVariable UUID sessionId) {
+        QueueEntry entry = queueEntryService.callNext(
+                sessionId,
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
+        );
+        return toResponse(entry);
+    }
+
+    @PostMapping("/sessions/{sessionId}/entries/{entryId}/complete")
+    public MyQueueEntryResponse completeEntry(
+            @PathVariable UUID sessionId,
+            @PathVariable UUID entryId
+    ) {
+        QueueEntry entry = queueEntryService.completeEntry(
+                sessionId,
+                entryId,
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
+        );
+        return toResponse(entry);
+    }
+
+    @PostMapping("/sessions/{sessionId}/entries/{entryId}/skip")
+    public MyQueueEntryResponse skipEntry(
+            @PathVariable UUID sessionId,
+            @PathVariable UUID entryId
+    ) {
+        QueueEntry entry = queueEntryService.skipEntry(
+                sessionId,
+                entryId,
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
+        );
+        return toResponse(entry);
+    }
+
+    @PostMapping("/sessions/{sessionId}/entries/{entryId}/recall")
+    public MyQueueEntryResponse recallEntry(
+            @PathVariable UUID sessionId,
+            @PathVariable UUID entryId
+    ) {
+        QueueEntry entry = queueEntryService.recallEntry(
+                sessionId,
+                entryId,
+                authenticatedUser.getUserId(),
+                authenticatedUser.getAuthorities()
+        );
+        return toResponse(entry);
+    }
+
     private static MyQueueEntryResponse toResponse(QueueEntry entry) {
         return new MyQueueEntryResponse(
                 entry.getId(),
