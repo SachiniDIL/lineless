@@ -18,7 +18,7 @@ public class SecurityConfig {
             HttpSecurity http,
             JwtDecoder jwtDecoder,
             JwtAuthenticationConverter jwtAuthenticationConverter
-    ) throws Exception {
+    ) {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session
@@ -26,6 +26,30 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.POST, "/api/v1/businesses").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/businesses/*").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/businesses/*/business-admin-assignments").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/businesses/*/business-admin-assignments").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE,
+                                "/api/v1/businesses/*/business-admin-assignments/*").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/businesses/*/queue-admin-business-assignments")
+                        .hasRole("BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/businesses/*/queue-admin-business-assignments")
+                        .hasRole("BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE,
+                                "/api/v1/businesses/*/queue-admin-business-assignments/*")
+                        .hasRole("BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/businesses/*/queues/*/queue-admin-assignments")
+                        .hasRole("BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/businesses/*/queue-admin-assignments")
+                        .hasRole("BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE,
+                                "/api/v1/businesses/*/queues/*/queue-admin-assignments/*")
+                        .hasRole("BUSINESS_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/businesses/mine")
                         .authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/businesses/*/queues")
