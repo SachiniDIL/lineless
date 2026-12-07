@@ -210,10 +210,6 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-lineless}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
 
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: 6379
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-devpassword}
-
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
 
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
@@ -228,8 +224,6 @@ services:
 
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       kafka:
         condition: service_started
