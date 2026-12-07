@@ -89,11 +89,11 @@ class AdministratorAuthorizationServiceTest {
     }
 
     @Test
-    void shouldAllowQueueAdminWithActiveParentAndQueueAssignments() {
+    void shouldAllowQueueAdminToManageAssignedQueueWithActiveParentAndChildAssignments() {
         when(queueAdminAssignmentRepository.existsActiveAssignment(USER_ID, BUSINESS_ID, QUEUE_ID))
                 .thenReturn(true);
 
-        assertDoesNotThrow(() -> authorizationService.requireQueueAdmin(
+        assertDoesNotThrow(() -> authorizationService.requireQueueManagement(
                 USER_ID, authorities("ROLE_QUEUE_ADMIN"), BUSINESS_ID, QUEUE_ID
         ));
     }
@@ -103,7 +103,7 @@ class AdministratorAuthorizationServiceTest {
         when(queueAdminAssignmentRepository.existsActiveAssignment(USER_ID, BUSINESS_ID, QUEUE_ID))
                 .thenReturn(false);
 
-        assertThatThrownBy(() -> authorizationService.requireQueueAdmin(
+        assertThatThrownBy(() -> authorizationService.requireQueueManagement(
                 USER_ID, authorities("ROLE_QUEUE_ADMIN"), BUSINESS_ID, QUEUE_ID
         )).isInstanceOf(QueueAccessDeniedException.class);
     }
@@ -113,7 +113,7 @@ class AdministratorAuthorizationServiceTest {
         when(queueAdminAssignmentRepository.existsActiveAssignment(USER_ID, BUSINESS_ID, QUEUE_ID))
                 .thenReturn(false);
 
-        assertThatThrownBy(() -> authorizationService.requireQueueAdmin(
+        assertThatThrownBy(() -> authorizationService.requireQueueManagement(
                 USER_ID, authorities("ROLE_QUEUE_ADMIN"), BUSINESS_ID, QUEUE_ID
         )).isInstanceOf(QueueAccessDeniedException.class);
     }
@@ -123,7 +123,7 @@ class AdministratorAuthorizationServiceTest {
         lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(USER_ID, BUSINESS_ID, QUEUE_ID))
                 .thenReturn(true);
 
-        assertThatThrownBy(() -> authorizationService.requireQueueAdmin(
+        assertThatThrownBy(() -> authorizationService.requireQueueManagement(
                 USER_ID, authorities("ROLE_USER"), BUSINESS_ID, QUEUE_ID
         )).isInstanceOf(QueueAccessDeniedException.class);
 
@@ -148,10 +148,10 @@ class AdministratorAuthorizationServiceTest {
         when(queueAdminAssignmentRepository.existsActiveAssignment(USER_ID, BUSINESS_ID, OTHER_QUEUE_ID))
                 .thenReturn(false);
 
-        assertThatThrownBy(() -> authorizationService.requireQueueAdmin(
+        assertThatThrownBy(() -> authorizationService.requireQueueManagement(
                 USER_ID, authorities("ROLE_QUEUE_ADMIN"), OTHER_BUSINESS_ID, QUEUE_ID
         )).isInstanceOf(QueueAccessDeniedException.class);
-        assertThatThrownBy(() -> authorizationService.requireQueueAdmin(
+        assertThatThrownBy(() -> authorizationService.requireQueueManagement(
                 USER_ID, authorities("ROLE_QUEUE_ADMIN"), BUSINESS_ID, OTHER_QUEUE_ID
         )).isInstanceOf(QueueAccessDeniedException.class);
     }
@@ -218,7 +218,7 @@ class AdministratorAuthorizationServiceTest {
         assertThatThrownBy(() -> authorizationService.requireBusinessAdmin(
                 USER_ID, authorities("ROLE_USER"), BUSINESS_ID
         )).isInstanceOf(BusinessAccessDeniedException.class);
-        assertThatThrownBy(() -> authorizationService.requireQueueAdmin(
+        assertThatThrownBy(() -> authorizationService.requireQueueManagement(
                 USER_ID, List.of(), BUSINESS_ID, QUEUE_ID
         )).isInstanceOf(QueueAccessDeniedException.class);
         assertThatThrownBy(() -> authorizationService.requireBusinessManagement(

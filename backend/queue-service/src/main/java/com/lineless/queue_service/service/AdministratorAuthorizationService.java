@@ -51,18 +51,6 @@ public class AdministratorAuthorizationService {
         }
     }
 
-    public void requireQueueAdmin(
-            UUID userId,
-            Collection<? extends GrantedAuthority> authorities,
-            UUID businessId,
-            UUID queueId
-    ) {
-        if (!hasAuthority(authorities, ROLE_QUEUE_ADMIN)
-                || !queueAdminAssignmentRepository.existsActiveAssignment(userId, businessId, queueId)) {
-            throw new QueueAccessDeniedException(queueId);
-        }
-    }
-
     public void requireBusinessManagement(
             UUID userId,
             Collection<? extends GrantedAuthority> authorities,
