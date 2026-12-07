@@ -14,6 +14,8 @@ import com.lineless.queue_service.repository.QueueRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -190,8 +192,19 @@ public class QueueService {
         if (queueSessionRepository.existsByQueueId(queueId)) {
             throw new QueueInUseException(queueId);
         }
+        if (queueAdminAssignmentRepository.existsByQueueId(queueId)) {
+            throw new QueueInUseException(queueId);
+        }
 
-        queueRepository.delete(queue);
+        try {
+            queueRepository.delete(queue);
+            queueRepository.flush();
+        } catch (DataIntegrityViolationException exception) {
+            if (isQueueAssignmentReferenceConflict(exception)) {
+                throw new QueueInUseException(queueId);
+            }
+            throw exception;
+        }
     }
 
     private Queue findManagedQueueForUpdate(
@@ -220,6 +233,18 @@ public class QueueService {
         if (ownerUserId == null) {
             throw new QueueValidationException("owner user ID is required");
         }
+    }
+
+    private boolean isQueueAssignmentReferenceConflict(DataIntegrityViolationException exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException constraintViolation
+                    && "fk_queue_admin_assignments_queue_business".equals(
+                            constraintViolation.getConstraintName()
+                    )) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasAuthority(

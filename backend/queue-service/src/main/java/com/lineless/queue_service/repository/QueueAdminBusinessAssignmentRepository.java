@@ -32,6 +32,8 @@ public interface QueueAdminBusinessAssignmentRepository
 
     List<QueueAdminBusinessAssignment> findByBusinessIdOrderByCreatedAtDesc(UUID businessId);
 
+    boolean existsByBusinessId(UUID businessId);
+
     Optional<QueueAdminBusinessAssignment> findByAdminUserIdAndBusinessIdAndRevokedAtIsNull(
             UUID adminUserId,
             UUID businessId

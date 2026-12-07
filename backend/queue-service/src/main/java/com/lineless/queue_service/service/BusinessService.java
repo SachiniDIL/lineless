@@ -8,7 +8,10 @@ import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.exception.BusinessValidationException;
 import com.lineless.queue_service.repository.BusinessRepository;
 import com.lineless.queue_service.repository.BusinessAdminAssignmentRepository;
+import com.lineless.queue_service.repository.QueueAdminBusinessAssignmentRepository;
 import com.lineless.queue_service.repository.QueueRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.hibernate.exception.ConstraintViolationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.security.core.GrantedAuthority;
@@ -28,6 +31,7 @@ public class BusinessService {
     private final BusinessRepository businessRepository;
     private final QueueRepository queueRepository;
     private final BusinessAdminAssignmentRepository businessAdminAssignmentRepository;
+    private final QueueAdminBusinessAssignmentRepository queueAdminBusinessAssignmentRepository;
     private final AdministratorAuthorizationService administratorAuthorizationService;
 
     @Transactional
@@ -145,8 +149,20 @@ public class BusinessService {
         if (queueRepository.existsByBusinessId(business.getId())) {
             throw new BusinessInUseException(business.getId());
         }
+        if (businessAdminAssignmentRepository.existsByBusinessId(business.getId())
+                || queueAdminBusinessAssignmentRepository.existsByBusinessId(business.getId())) {
+            throw new BusinessInUseException(business.getId());
+        }
 
-        businessRepository.delete(business);
+        try {
+            businessRepository.delete(business);
+            businessRepository.flush();
+        } catch (DataIntegrityViolationException exception) {
+            if (isAssignmentReferenceConflict(exception)) {
+                throw new BusinessInUseException(business.getId());
+            }
+            throw exception;
+        }
     }
 
     private void validateOwner(UUID ownerUserId) {
@@ -158,6 +174,20 @@ public class BusinessService {
             throw new BusinessValidationException(fieldName + " is required");
         }
         return id;
+    }
+
+    private boolean isAssignmentReferenceConflict(DataIntegrityViolationException exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException constraintViolation
+                    && List.of(
+                            "fk_business_admin_assignments_business",
+                            "fk_queue_admin_business_assignments_business",
+                            "fk_queue_admin_assignments_business"
+                    ).contains(constraintViolation.getConstraintName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void validateName(String name) {

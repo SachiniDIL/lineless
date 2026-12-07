@@ -21,6 +21,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.sql.SQLException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -903,6 +904,72 @@ class QueueServiceTest {
                 .isInstanceOf(QueueInUseException.class);
 
         verify(queueRepository, never()).delete(any());
+    }
+
+    @Test
+    void shouldRejectDeletionWhenQueueAdminAssignmentHistoryReferencesQueue() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        queue.setId(queueId);
+        when(queueRepository.findByIdForUpdate(queueId)).thenReturn(Optional.of(queue));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
+        when(queueSessionRepository.existsByQueueId(queueId)).thenReturn(false);
+        when(queueAdminAssignmentRepository.existsByQueueId(queueId)).thenReturn(true);
+
+        assertThatThrownBy(() -> queueService.deleteQueue(
+                queueId, adminId, authorities("ROLE_BUSINESS_ADMIN")))
+                .isInstanceOf(QueueInUseException.class);
+        verify(queueRepository, never()).delete(any());
+    }
+
+    @Test
+    void shouldNotTranslateUnrelatedQueueDeleteIntegrityFailures() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        queue.setId(queueId);
+        when(queueRepository.findByIdForUpdate(queueId)).thenReturn(Optional.of(queue));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
+        when(queueSessionRepository.existsByQueueId(queueId)).thenReturn(false);
+        when(queueAdminAssignmentRepository.existsByQueueId(queueId)).thenReturn(false);
+        org.mockito.Mockito.doThrow(new org.springframework.dao.DataIntegrityViolationException(
+                "unrelated")).when(queueRepository).flush();
+
+        assertThatThrownBy(() -> queueService.deleteQueue(
+                queueId, adminId, authorities("ROLE_BUSINESS_ADMIN")))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void shouldTranslateQueueAssignmentForeignKeyViolation() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        UUID queueId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        queue.setId(queueId);
+        when(queueRepository.findByIdForUpdate(queueId)).thenReturn(Optional.of(queue));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
+        when(queueSessionRepository.existsByQueueId(queueId)).thenReturn(false);
+        when(queueAdminAssignmentRepository.existsByQueueId(queueId)).thenReturn(false);
+        String constraint = "fk_queue_admin_assignments_queue_business";
+        org.hibernate.exception.ConstraintViolationException violation =
+                new org.hibernate.exception.ConstraintViolationException(
+                        "assignment reference", new SQLException("foreign key"), constraint);
+        org.mockito.Mockito.doThrow(new org.springframework.dao.DataIntegrityViolationException(
+                "delete conflict", violation)).when(queueRepository).flush();
+
+        assertThatThrownBy(() -> queueService.deleteQueue(
+                queueId, adminId, authorities("ROLE_BUSINESS_ADMIN")))
+                .isInstanceOf(QueueInUseException.class);
     }
 
     private Collection<GrantedAuthority> authorities(String... roles) {

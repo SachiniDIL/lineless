@@ -32,6 +32,8 @@ public interface BusinessAdminAssignmentRepository
 
     List<BusinessAdminAssignment> findByBusinessIdOrderByCreatedAtDesc(UUID businessId);
 
+    boolean existsByBusinessId(UUID businessId);
+
     @Query("""
             select assignment
             from BusinessAdminAssignment assignment

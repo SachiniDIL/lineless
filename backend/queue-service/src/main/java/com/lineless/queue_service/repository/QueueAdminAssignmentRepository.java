@@ -13,6 +13,8 @@ import java.util.UUID;
 
 public interface QueueAdminAssignmentRepository extends JpaRepository<QueueAdminAssignment, UUID> {
 
+    boolean existsByQueueId(UUID queueId);
+
     @Query("""
             select case when count(assignment) > 0 then true else false end
             from QueueAdminAssignment assignment

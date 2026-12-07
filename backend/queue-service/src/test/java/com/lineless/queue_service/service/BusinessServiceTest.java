@@ -18,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.BeanUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
@@ -25,6 +26,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.sql.SQLException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -48,6 +50,10 @@ class BusinessServiceTest {
     @Mock
     private QueueAdminAssignmentRepository queueAdminAssignmentRepository;
 
+    @Mock
+    private com.lineless.queue_service.repository.QueueAdminBusinessAssignmentRepository
+            queueAdminBusinessAssignmentRepository;
+
     private BusinessService businessService;
 
     @BeforeEach
@@ -56,6 +62,7 @@ class BusinessServiceTest {
                 businessRepository,
                 queueRepository,
                 businessAdminAssignmentRepository,
+                queueAdminBusinessAssignmentRepository,
                 new AdministratorAuthorizationService(
                         businessAdminAssignmentRepository,
                         queueAdminAssignmentRepository
@@ -448,10 +455,68 @@ class BusinessServiceTest {
                 .thenReturn(Optional.of(business));
         when(queueRepository.existsByBusinessId(businessId))
                 .thenReturn(false);
+        when(businessAdminAssignmentRepository.existsByBusinessId(businessId)).thenReturn(false);
+        when(queueAdminBusinessAssignmentRepository.existsByBusinessId(businessId)).thenReturn(false);
 
         businessService.deleteBusiness(businessId, adminId, authorities("ROLE_ADMIN"));
 
         verify(businessRepository).delete(business);
+    }
+
+    @Test
+    void shouldRejectBusinessDeletionWhenAnyAssignmentHistoryReferencesBusiness() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), "Business");
+        business.setId(businessId);
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(queueRepository.existsByBusinessId(businessId)).thenReturn(false);
+        when(businessAdminAssignmentRepository.existsByBusinessId(businessId)).thenReturn(true);
+
+        assertThatThrownBy(() -> businessService.deleteBusiness(
+                businessId, adminId, authorities("ROLE_ADMIN")))
+                .isInstanceOf(BusinessInUseException.class);
+        verify(businessRepository, never()).delete(any());
+    }
+
+    @Test
+    void shouldNotTranslateUnrelatedBusinessDeleteIntegrityFailures() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), "Business");
+        business.setId(businessId);
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(queueRepository.existsByBusinessId(businessId)).thenReturn(false);
+        when(businessAdminAssignmentRepository.existsByBusinessId(businessId)).thenReturn(false);
+        when(queueAdminBusinessAssignmentRepository.existsByBusinessId(businessId)).thenReturn(false);
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("unrelated"))
+                .when(businessRepository).flush();
+
+        assertThatThrownBy(() -> businessService.deleteBusiness(
+                businessId, adminId, authorities("ROLE_ADMIN")))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void shouldTranslateOnlyBusinessAssignmentForeignKeyViolations() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), "Business");
+        business.setId(businessId);
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(queueRepository.existsByBusinessId(businessId)).thenReturn(false);
+        when(businessAdminAssignmentRepository.existsByBusinessId(businessId)).thenReturn(false);
+        when(queueAdminBusinessAssignmentRepository.existsByBusinessId(businessId)).thenReturn(false);
+        String constraint = "fk_queue_admin_business_assignments_business";
+        org.hibernate.exception.ConstraintViolationException violation =
+                new org.hibernate.exception.ConstraintViolationException(
+                        "assignment reference", new SQLException("foreign key"), constraint);
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("delete conflict", violation))
+                .when(businessRepository).flush();
+
+        assertThatThrownBy(() -> businessService.deleteBusiness(
+                businessId, adminId, authorities("ROLE_ADMIN")))
+                .isInstanceOf(BusinessInUseException.class);
     }
 
     private void verifyNoBusinessOrQueueLookup() {
