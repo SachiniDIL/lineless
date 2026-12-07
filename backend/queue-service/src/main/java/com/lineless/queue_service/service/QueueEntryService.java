@@ -448,10 +448,7 @@ public class QueueEntryService {
     }
 
     @Transactional(readOnly = true)
-    public QueueSessionSummaryResponse getSessionSummaryVisibleToUser(
-            UUID sessionId,
-            UUID userId
-    ) {
+    public QueueSessionSummaryResponse getSessionSummaryVisibleToUser(UUID sessionId) {
         requireId(sessionId, "session ID");
 
         QueueSession session = queueSessionRepository.findById(sessionId)

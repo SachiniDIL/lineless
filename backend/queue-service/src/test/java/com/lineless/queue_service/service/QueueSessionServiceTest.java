@@ -714,7 +714,7 @@ class QueueSessionServiceTest {
         )).thenReturn(groupedCounts);
 
         List<QueueSessionDiscoveryResponse> result = queueSessionService
-                .getSessionsVisibleToUser(queue.getId(), null, null, null);
+                .getSessionsVisibleToUser(queue.getId(), null, null);
 
         assertThat(result).extracting(QueueSessionDiscoveryResponse::status)
                 .containsExactly(QueueSessionStatus.OPEN, QueueSessionStatus.PAUSED,
@@ -748,7 +748,7 @@ class QueueSessionServiceTest {
                 .thenReturn(List.of());
 
         List<QueueSessionDiscoveryResponse> result = queueSessionService
-                .getSessionsVisibleToUser(queue.getId(), ownerId, fromDate, toDate);
+                .getSessionsVisibleToUser(queue.getId(), fromDate, toDate);
 
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().occupiedPlaces()).isZero();
@@ -771,7 +771,7 @@ class QueueSessionServiceTest {
                 .thenReturn(List.of());
 
         assertThat(queueSessionService.getSessionsVisibleToUser(
-                privateQueue.getId(), null, null, null
+                privateQueue.getId(), null, null
         )).extracting(QueueSessionDiscoveryResponse::sessionId)
                 .containsExactly(publicSession.getId());
 
@@ -779,7 +779,7 @@ class QueueSessionServiceTest {
         inactiveQueue.setActive(false);
         when(queueRepository.findById(inactiveQueue.getId())).thenReturn(Optional.of(inactiveQueue));
         assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
-                inactiveQueue.getId(), ownerId, null, null
+                inactiveQueue.getId(), null, null
         )).isInstanceOf(QueueNotFoundException.class);
         verify(queueSessionRepository).findByQueueIdOrderBySessionDateAsc(privateQueue.getId());
         verify(queueSessionRepository, never()).findByQueueIdOrderBySessionDateAsc(inactiveQueue.getId());
@@ -793,11 +793,11 @@ class QueueSessionServiceTest {
                 .thenReturn(List.of());
 
         assertThat(queueSessionService.getSessionsVisibleToUser(
-                queue.getId(), null, null, null
+                queue.getId(), null, null
         )).isEmpty();
         verifyNoInteractions(queueEntryRepository);
         assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
-                queue.getId(), null, SESSION_DATE.plusDays(2), SESSION_DATE.plusDays(1)
+                queue.getId(), SESSION_DATE.plusDays(2), SESSION_DATE.plusDays(1)
         )).isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("on or before");
     }
@@ -808,7 +808,7 @@ class QueueSessionServiceTest {
         when(queueRepository.findById(queueId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> queueSessionService.getSessionsVisibleToUser(
-                queueId, null, null, null
+                queueId, null, null
         )).isInstanceOf(QueueNotFoundException.class);
     }
 

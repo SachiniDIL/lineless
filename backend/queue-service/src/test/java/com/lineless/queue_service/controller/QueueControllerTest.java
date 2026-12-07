@@ -125,11 +125,11 @@ class QueueControllerTest {
     }
 
     @Test
-    void shouldListVisibleQueuesUsingAuthenticatedUserId() throws Exception {
+    void shouldListVisibleQueuesWithoutCallerIdentity() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Queue queue = createQueue(businessId, "Public Queue", false);
-        when(queueService.getQueuesVisibleToUser(businessId, userId)).thenReturn(List.of(queue));
+        when(queueService.getQueuesVisibleToUser(businessId)).thenReturn(List.of(queue));
 
         mockMvc.perform(get("/api/v1/businesses/{businessId}/queues", businessId)
                         .with(jwt().jwt(token -> token.subject(userId.toString()))
@@ -139,34 +139,34 @@ class QueueControllerTest {
                 .andExpect(jsonPath("$[0].businessId").value(businessId.toString()))
                 .andExpect(jsonPath("$[0].isActive").value(false));
 
-        verify(queueService).getQueuesVisibleToUser(businessId, userId);
+        verify(queueService).getQueuesVisibleToUser(businessId);
     }
 
     @Test
-    void shouldAllowAnonymousRequestToListVisibleQueuesAndPassNullUserId() throws Exception {
+    void shouldAllowAnonymousRequestToListVisibleQueues() throws Exception {
         UUID businessId = UUID.randomUUID();
         Queue queue = createQueue(businessId, "Public Queue", true);
-        when(queueService.getQueuesVisibleToUser(businessId, null)).thenReturn(List.of(queue));
+        when(queueService.getQueuesVisibleToUser(businessId)).thenReturn(List.of(queue));
 
         mockMvc.perform(get("/api/v1/businesses/{businessId}/queues", businessId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].name").value("Public Queue"));
 
-        verify(queueService).getQueuesVisibleToUser(businessId, null);
+        verify(queueService).getQueuesVisibleToUser(businessId);
     }
 
     @Test
     void shouldReturnQueuesWhenBusinessPublicFlagIsFalse() throws Exception {
         UUID businessId = UUID.randomUUID();
         Queue queue = createQueue(businessId, "Legacy Queue", true);
-        when(queueService.getQueuesVisibleToUser(businessId, null)).thenReturn(List.of(queue));
+        when(queueService.getQueuesVisibleToUser(businessId)).thenReturn(List.of(queue));
 
         mockMvc.perform(get("/api/v1/businesses/{businessId}/queues", businessId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("Legacy Queue"));
 
-        verify(queueService).getQueuesVisibleToUser(businessId, null);
+        verify(queueService).getQueuesVisibleToUser(businessId);
     }
 
     @Test

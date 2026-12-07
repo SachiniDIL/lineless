@@ -10,8 +10,6 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -52,12 +50,8 @@ public class QueueController {
     }
 
     @GetMapping("/businesses/{businessId}/queues")
-    public List<QueueResponse> getQueuesVisibleToUser(
-            @PathVariable UUID businessId,
-            @AuthenticationPrincipal Jwt jwt
-    ) {
-        UUID userId = jwt == null ? null : authenticatedUser.getUserId();
-        return queueService.getQueuesVisibleToUser(businessId, userId)
+    public List<QueueResponse> getQueuesVisibleToUser(@PathVariable UUID businessId) {
+        return queueService.getQueuesVisibleToUser(businessId)
                 .stream()
                 .map(QueueController::toResponse)
                 .toList();

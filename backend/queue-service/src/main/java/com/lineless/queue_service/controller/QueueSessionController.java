@@ -15,8 +15,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,11 +42,9 @@ public class QueueSessionController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @AuthenticationPrincipal Jwt jwt
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
     ) {
-        UUID userId = jwt == null ? null : authenticatedUser.getUserId();
-        return queueSessionService.getSessionsVisibleToUser(queueId, userId, fromDate, toDate);
+        return queueSessionService.getSessionsVisibleToUser(queueId, fromDate, toDate);
     }
 
     @PostMapping("/queues/{queueId}/sessions")
@@ -107,12 +103,8 @@ public class QueueSessionController {
     }
 
     @GetMapping("/sessions/{sessionId}/summary")
-    public QueueSessionSummaryResponse getSessionSummary(
-            @PathVariable UUID sessionId,
-            @AuthenticationPrincipal Jwt jwt
-    ) {
-        UUID userId = jwt == null ? null : authenticatedUser.getUserId();
-        return queueEntryService.getSessionSummaryVisibleToUser(sessionId, userId);
+    public QueueSessionSummaryResponse getSessionSummary(@PathVariable UUID sessionId) {
+        return queueEntryService.getSessionSummaryVisibleToUser(sessionId);
     }
 
     @GetMapping("/sessions/{sessionId}/entries/mine")

@@ -114,7 +114,7 @@ public class QueueService {
     }
 
     @Transactional(readOnly = true)
-    public List<Queue> getQueuesVisibleToUser(UUID businessId, UUID userId) {
+    public List<Queue> getQueuesVisibleToUser(UUID businessId) {
         Business business = businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
 

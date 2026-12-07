@@ -58,7 +58,7 @@ class BusinessControllerTest {
         Business business = createBusiness(ownerId, "Cafe", true);
         when(businessService.createBusiness(
                 eq(ownerId), eq(authorities), eq("Cafe"), isNull(), isNull(), isNull(), isNull(),
-                isNull(), eq(false)
+                isNull()
         )).thenReturn(business);
 
         mockMvc.perform(post("/api/v1/businesses")
@@ -75,7 +75,7 @@ class BusinessControllerTest {
                 .andExpect(jsonPath("$.ownerUserId").doesNotExist());
 
         verify(businessService).createBusiness(
-                ownerId, authorities, "Cafe", null, null, null, null, null, false
+                ownerId, authorities, "Cafe", null, null, null, null, null
         );
     }
 
@@ -164,26 +164,26 @@ class BusinessControllerTest {
     void shouldAllowAnonymousAccessToPublicBusinessAndPassNoUserId() throws Exception {
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), "Public Cafe", true);
-        when(businessService.getBusinessVisibleToUser(businessId, null)).thenReturn(business);
+        when(businessService.getBusinessVisibleToUser(businessId)).thenReturn(business);
 
         mockMvc.perform(get("/api/v1/businesses/{businessId}", businessId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Public Cafe"));
 
-        verify(businessService).getBusinessVisibleToUser(businessId, null);
+        verify(businessService).getBusinessVisibleToUser(businessId);
     }
 
     @Test
     void shouldReturnBusinessWhenPublicFlagIsFalse() throws Exception {
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), "Legacy Business", false);
-        when(businessService.getBusinessVisibleToUser(businessId, null)).thenReturn(business);
+        when(businessService.getBusinessVisibleToUser(businessId)).thenReturn(business);
 
         mockMvc.perform(get("/api/v1/businesses/{businessId}", businessId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Legacy Business"));
 
-        verify(businessService).getBusinessVisibleToUser(businessId, null);
+        verify(businessService).getBusinessVisibleToUser(businessId);
     }
 
     @Test
@@ -195,7 +195,7 @@ class BusinessControllerTest {
         when(businessService.updateBusiness(
                 eq(businessId), eq(ownerId), eq(List.of(businessAdmin)),
                 eq("Updated Cafe"), isNull(), isNull(),
-                isNull(), isNull(), isNull(), eq(false)
+                isNull(), isNull(), isNull()
         )).thenReturn(business);
 
         mockMvc.perform(put("/api/v1/businesses/{businessId}", businessId)
@@ -209,7 +209,7 @@ class BusinessControllerTest {
 
         verify(businessService).updateBusiness(
                 businessId, ownerId, List.of(businessAdmin),
-                "Updated Cafe", null, null, null, null, null, false
+                "Updated Cafe", null, null, null, null, null
         );
     }
 

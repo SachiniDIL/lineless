@@ -43,8 +43,7 @@ public class BusinessService {
             String category,
             String address,
             String phone,
-            String timezone,
-            boolean isPublic
+            String timezone
     ) {
         administratorAuthorizationService.requirePlatformAdmin(authorities);
         validateOwner(ownerUserId);
@@ -77,8 +76,7 @@ public class BusinessService {
             String category,
             String address,
             String phone,
-            String timezone,
-            Boolean isPublic
+            String timezone
     ) {
         validateOwner(actingUserId);
         validateName(name);
@@ -105,7 +103,7 @@ public class BusinessService {
     }
 
     @Transactional(readOnly = true)
-    public Business getBusinessVisibleToUser(UUID businessId, UUID userId) {
+    public Business getBusinessVisibleToUser(UUID businessId) {
         return businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
     }

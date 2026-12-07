@@ -1529,7 +1529,7 @@ class QueueEntryServiceTest {
                 .thenReturn(4L);
 
         QueueSessionSummaryResponse summary = queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), null);
+                .getSessionSummaryVisibleToUser(session.getId());
 
         assertThat(summary.sessionId()).isEqualTo(session.getId());
         assertThat(summary.status()).isEqualTo(QueueSessionStatus.OPEN);
@@ -1558,7 +1558,7 @@ class QueueEntryServiceTest {
                 .thenReturn(5L);
 
         QueueSessionSummaryResponse summary = queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), null);
+                .getSessionSummaryVisibleToUser(session.getId());
 
         assertThat(summary.activeTicketCount()).isEqualTo(5);
         assertThat(summary.availableSpaces()).isZero();
@@ -1575,7 +1575,7 @@ class QueueEntryServiceTest {
                 .thenReturn(2L);
 
         QueueSessionSummaryResponse summary = queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), null);
+                .getSessionSummaryVisibleToUser(session.getId());
 
         assertThat(summary.activeTicketCount()).isEqualTo(2);
         verify(queueEntryRepository).countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES);
@@ -1598,7 +1598,7 @@ class QueueEntryServiceTest {
             )).thenReturn(0L);
 
             QueueSessionSummaryResponse summary = queueEntryService
-                    .getSessionSummaryVisibleToUser(session.getId(), null);
+                    .getSessionSummaryVisibleToUser(session.getId());
 
             assertThat(summary.status()).isEqualTo(status);
         }
@@ -1613,7 +1613,7 @@ class QueueEntryServiceTest {
         when(queueSessionRepository.findById(sessionId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> queueEntryService
-                .getSessionSummaryVisibleToUser(sessionId, null))
+                .getSessionSummaryVisibleToUser(sessionId))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("Queue session not found");
 
@@ -1623,7 +1623,7 @@ class QueueEntryServiceTest {
 
     @Test
     void shouldRejectSessionSummaryWhenSessionIdIsNull() {
-        assertThatThrownBy(() -> queueEntryService.getSessionSummaryVisibleToUser(null, null))
+        assertThatThrownBy(() -> queueEntryService.getSessionSummaryVisibleToUser(null))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessageContaining("session ID");
 
@@ -1643,7 +1643,7 @@ class QueueEntryServiceTest {
                 .thenReturn(2L);
 
         QueueSessionSummaryResponse summary = queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), null);
+                .getSessionSummaryVisibleToUser(session.getId());
 
         assertThat(summary.sessionId()).isEqualTo(session.getId());
         assertThat(summary.activeTicketCount()).isEqualTo(2);
@@ -1658,7 +1658,7 @@ class QueueEntryServiceTest {
                 .thenReturn(1L);
 
         QueueSessionSummaryResponse summary = queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), UUID.randomUUID());
+                .getSessionSummaryVisibleToUser(session.getId());
 
         assertThat(summary.sessionId()).isEqualTo(session.getId());
         assertThat(summary.activeTicketCount()).isEqualTo(1);
@@ -1675,7 +1675,7 @@ class QueueEntryServiceTest {
                 .thenReturn(2L);
 
         QueueSessionSummaryResponse summary = queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), ownerId);
+                .getSessionSummaryVisibleToUser(session.getId());
 
         assertThat(summary.sessionId()).isEqualTo(session.getId());
         assertThat(summary.activeTicketCount()).isEqualTo(2);
@@ -1695,7 +1695,7 @@ class QueueEntryServiceTest {
                 .thenReturn(1L);
 
         QueueSessionSummaryResponse summary = queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), null);
+                .getSessionSummaryVisibleToUser(session.getId());
 
         assertThat(summary.activeTicketCount()).isEqualTo(1);
         verifyNoCallWrites();
@@ -1710,7 +1710,7 @@ class QueueEntryServiceTest {
                 .thenReturn(3L);
 
         QueueSessionSummaryResponse summary = queueEntryService
-                .getSessionSummaryVisibleToUser(session.getId(), UUID.randomUUID());
+                .getSessionSummaryVisibleToUser(session.getId());
 
         assertThat(summary.activeTicketCount()).isEqualTo(3);
         verifyNoCallWrites();
@@ -1722,7 +1722,7 @@ class QueueEntryServiceTest {
         when(queueSessionRepository.findById(sessionId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> queueEntryService
-                .getSessionSummaryVisibleToUser(sessionId, null))
+                .getSessionSummaryVisibleToUser(sessionId))
                 .isInstanceOf(QueueValidationException.class)
                 .hasMessage("Queue session not found: " + sessionId)
                 .hasFieldOrPropertyWithValue("category", QueueValidationCategory.NOT_FOUND);

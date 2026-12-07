@@ -85,9 +85,7 @@ class BusinessServiceTest {
                 "RETAIL",
                 "Address",
                 "123456",
-                "Asia/Colombo",
-                false
-        );
+                "Asia/Colombo");
 
         assertThat(created.getCreatedByUserId()).isEqualTo(ownerId);
         assertThat(created.getName()).isEqualTo("Main Business");
@@ -117,9 +115,7 @@ class BusinessServiceTest {
                         null,
                         null,
                         null,
-                        null,
-                        true
-                ))
+                        null))
                 .isInstanceOf(BusinessValidationException.class);
 
         verify(businessRepository, never()).save(any());
@@ -136,9 +132,7 @@ class BusinessServiceTest {
                         null,
                         null,
                         null,
-                        "Not/A_Timezone",
-                        true
-                ))
+                        "Not/A_Timezone"))
                 .isInstanceOf(BusinessValidationException.class)
                 .hasMessageContaining("Invalid timezone ID");
 
@@ -167,9 +161,7 @@ class BusinessServiceTest {
                 "FOOD",
                 "New Address",
                 "987654",
-                "Asia/Colombo",
-                false
-        );
+                "Asia/Colombo");
 
         assertThat(updated.getName()).isEqualTo("New Name");
         assertThat(updated.getDescription()).isEqualTo("New Description");
@@ -196,9 +188,7 @@ class BusinessServiceTest {
                         null,
                         null,
                         null,
-                        null,
-                        null
-                ))
+                        null))
                 .isInstanceOf(BusinessAccessDeniedException.class);
 
         verify(businessRepository, never()).save(any());
@@ -218,8 +208,7 @@ class BusinessServiceTest {
                 businessId,
                 userId,
                 authorities("ROLE_USER"),
-                "Changed", null, null, null, null, null, null
-        )).isInstanceOf(BusinessAccessDeniedException.class);
+                "Changed", null, null, null, null, null)).isInstanceOf(BusinessAccessDeniedException.class);
 
         verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
         verify(businessRepository, never()).save(any());
@@ -239,8 +228,7 @@ class BusinessServiceTest {
                 businessId,
                 adminId,
                 authorities("ROLE_ADMIN"),
-                "Changed", null, null, null, null, null, null
-        )).isInstanceOf(BusinessAccessDeniedException.class);
+                "Changed", null, null, null, null, null)).isInstanceOf(BusinessAccessDeniedException.class);
 
         verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
         verify(businessRepository, never()).save(any());
@@ -259,8 +247,7 @@ class BusinessServiceTest {
                 businessId,
                 userId,
                 authorities("ROLE_BUSINESS_ADMIN"),
-                "Changed", null, null, null, null, null, null
-        )).isInstanceOf(BusinessAccessDeniedException.class);
+                "Changed", null, null, null, null, null)).isInstanceOf(BusinessAccessDeniedException.class);
 
         verify(businessRepository, never()).save(any());
     }
@@ -281,9 +268,9 @@ class BusinessServiceTest {
         when(businessRepository.findById(publicBusiness.getId()))
                 .thenReturn(Optional.of(publicBusiness));
 
-        assertThat(businessService.getBusinessVisibleToUser(privateBusinessId, ownerId))
+        assertThat(businessService.getBusinessVisibleToUser(privateBusinessId))
                 .isSameAs(privateBusiness);
-        assertThat(businessService.getBusinessVisibleToUser(publicBusiness.getId(), otherUserId))
+        assertThat(businessService.getBusinessVisibleToUser(publicBusiness.getId()))
                 .isSameAs(publicBusiness);
     }
 
@@ -294,8 +281,7 @@ class BusinessServiceTest {
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> businessService.getBusinessVisibleToUser(
-                missingBusinessId, UUID.randomUUID()
-        )).isInstanceOf(BusinessNotFoundException.class);
+                missingBusinessId)).isInstanceOf(BusinessNotFoundException.class);
     }
 
     @Test
@@ -533,9 +519,7 @@ class BusinessServiceTest {
                 null,
                 null,
                 null,
-                null,
-                true
-        )).isInstanceOf(QueueValidationException.class)
+                null)).isInstanceOf(QueueValidationException.class)
                 .hasMessage("User is not authorized to perform this platform operation")
                 .hasFieldOrPropertyWithValue("category", QueueValidationCategory.FORBIDDEN);
     }

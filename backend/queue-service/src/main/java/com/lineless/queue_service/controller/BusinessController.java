@@ -10,8 +10,6 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -44,8 +42,7 @@ public class BusinessController {
                 request.getCategory(),
                 request.getAddress(),
                 request.getPhone(),
-                request.getTimezone(),
-                request.getIsPublic()
+                request.getTimezone()
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(business));
     }
@@ -68,12 +65,8 @@ public class BusinessController {
     }
 
     @GetMapping("/{businessId}")
-    public BusinessResponse getBusinessById(
-            @PathVariable UUID businessId,
-            @AuthenticationPrincipal Jwt jwt
-    ) {
-        UUID userId = jwt == null ? null : authenticatedUser.getUserId();
-        return toResponse(businessService.getBusinessVisibleToUser(businessId, userId));
+    public BusinessResponse getBusinessById(@PathVariable UUID businessId) {
+        return toResponse(businessService.getBusinessVisibleToUser(businessId));
     }
 
     @PutMapping("/{businessId}")
@@ -90,8 +83,7 @@ public class BusinessController {
                 request.getCategory(),
                 request.getAddress(),
                 request.getPhone(),
-                request.getTimezone(),
-                request.getIsPublic()
+                request.getTimezone()
         );
         return toResponse(business);
     }

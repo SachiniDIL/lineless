@@ -58,7 +58,6 @@ public class QueueSessionService {
     @Transactional(readOnly = true)
     public List<QueueSessionDiscoveryResponse> getSessionsVisibleToUser(
             UUID queueId,
-            UUID userId,
             LocalDate fromDate,
             LocalDate toDate
     ) {

@@ -823,7 +823,7 @@ class QueueServiceTest {
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(active, inactive));
 
-        assertThat(queueService.getQueuesVisibleToUser(businessId, userId))
+        assertThat(queueService.getQueuesVisibleToUser(businessId))
                 .containsExactly(active, inactive);
         verify(queueRepository).findByBusinessId(businessId);
     }
@@ -837,7 +837,7 @@ class QueueServiceTest {
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
 
-        assertThat(queueService.getQueuesVisibleToUser(businessId, null))
+        assertThat(queueService.getQueuesVisibleToUser(businessId))
                 .containsExactly(queue);
     }
 
@@ -851,7 +851,7 @@ class QueueServiceTest {
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
 
-        assertThat(queueService.getQueuesVisibleToUser(businessId, ownerId))
+        assertThat(queueService.getQueuesVisibleToUser(businessId))
                 .containsExactly(queue);
     }
 
@@ -865,7 +865,7 @@ class QueueServiceTest {
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
 
-        assertThat(queueService.getQueuesVisibleToUser(businessId, null))
+        assertThat(queueService.getQueuesVisibleToUser(businessId))
                 .containsExactly(queue);
         verify(queueRepository).findByBusinessId(businessId);
     }
@@ -876,9 +876,7 @@ class QueueServiceTest {
         when(businessRepository.findById(businessId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> queueService.getQueuesVisibleToUser(
-                businessId,
-                UUID.randomUUID()
-        )).isInstanceOf(BusinessNotFoundException.class);
+                businessId)).isInstanceOf(BusinessNotFoundException.class);
 
         verify(queueRepository, never()).findByBusinessId(businessId);
     }

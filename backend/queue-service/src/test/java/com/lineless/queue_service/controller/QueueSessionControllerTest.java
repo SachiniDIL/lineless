@@ -231,42 +231,42 @@ class QueueSessionControllerTest {
     void shouldAllowAnonymousAccessToSessionSummaryAndPassNullUserId() throws Exception {
         UUID sessionId = UUID.randomUUID();
         QueueSessionSummaryResponse summary = createSummary(sessionId);
-        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId, null)).thenReturn(summary);
+        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId)).thenReturn(summary);
 
         mockMvc.perform(get("/api/v1/sessions/{sessionId}/summary", sessionId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sessionId").value(sessionId.toString()))
                 .andExpect(jsonPath("$.activeTicketCount").value(2));
 
-        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId, null);
+        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId);
     }
 
     @Test
-    void shouldPassAuthenticatedUserIdToSessionSummaryService() throws Exception {
+    void shouldReturnSessionSummaryWithoutPassingCallerIdentity() throws Exception {
         UUID sessionId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
-        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId, userId))
+        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId))
                 .thenReturn(createSummary(sessionId));
 
         mockMvc.perform(get("/api/v1/sessions/{sessionId}/summary", sessionId)
                         .with(jwt().jwt(token -> token.subject(userId.toString()))))
                 .andExpect(status().isOk());
 
-        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId, userId);
+        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId);
     }
 
     @Test
     void shouldReturnSessionSummaryWhenBusinessPublicFlagIsFalse() throws Exception {
         UUID sessionId = UUID.randomUUID();
         QueueSessionSummaryResponse summary = createSummary(sessionId);
-        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId, null)).thenReturn(summary);
+        when(queueEntryService.getSessionSummaryVisibleToUser(sessionId)).thenReturn(summary);
 
         mockMvc.perform(get("/api/v1/sessions/{sessionId}/summary", sessionId)
                         )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sessionId").value(sessionId.toString()));
 
-        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId, null);
+        verify(queueEntryService).getSessionSummaryVisibleToUser(sessionId);
     }
 
     @Test
@@ -374,7 +374,7 @@ class QueueSessionControllerTest {
                 UUID.randomUUID(), queueId, fromDate, QueueSessionStatus.CLOSED,
                 Instant.parse("2026-12-01T10:00:00Z"), 10, 4, 6
         );
-        when(queueSessionService.getSessionsVisibleToUser(queueId, null, fromDate, toDate))
+        when(queueSessionService.getSessionsVisibleToUser(queueId, fromDate, toDate))
                 .thenReturn(List.of(response));
 
         mockMvc.perform(get("/api/v1/queues/{queueId}/sessions", queueId)
@@ -388,14 +388,14 @@ class QueueSessionControllerTest {
                 .andExpect(jsonPath("$[0].occupiedPlaces").value(4))
                 .andExpect(jsonPath("$[0].availablePlaces").value(6));
 
-        verify(queueSessionService).getSessionsVisibleToUser(queueId, null, fromDate, toDate);
+        verify(queueSessionService).getSessionsVisibleToUser(queueId, fromDate, toDate);
     }
 
     @Test
-    void shouldUseAuthenticatedIdentityForSessionDiscovery() throws Exception {
+    void shouldDiscoverSessionsWithoutPassingCallerIdentity() throws Exception {
         UUID queueId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
-        when(queueSessionService.getSessionsVisibleToUser(queueId, userId, null, null))
+        when(queueSessionService.getSessionsVisibleToUser(queueId, null, null))
                 .thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/queues/{queueId}/sessions", queueId)
@@ -403,7 +403,7 @@ class QueueSessionControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
 
-        verify(queueSessionService).getSessionsVisibleToUser(queueId, userId, null, null);
+        verify(queueSessionService).getSessionsVisibleToUser(queueId, null, null);
     }
 
     @Test
@@ -414,14 +414,14 @@ class QueueSessionControllerTest {
                 QueueSessionStatus.OPEN, Instant.parse("2026-12-01T10:00:00Z"),
                 10, 1, 9
         );
-        when(queueSessionService.getSessionsVisibleToUser(queueId, null, null, null))
+        when(queueSessionService.getSessionsVisibleToUser(queueId, null, null))
                 .thenReturn(List.of(session));
 
         mockMvc.perform(get("/api/v1/queues/{queueId}/sessions", queueId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].queueId").value(queueId.toString()));
 
-        verify(queueSessionService).getSessionsVisibleToUser(queueId, null, null, null);
+        verify(queueSessionService).getSessionsVisibleToUser(queueId, null, null);
     }
 
     @Test
