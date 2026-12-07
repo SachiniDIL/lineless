@@ -19,6 +19,8 @@ public interface QueueRepository extends JpaRepository<Queue, UUID> {
 
     List<Queue> findByBusinessId(UUID businessId);
 
+    Optional<Queue> findByIdAndBusinessId(UUID queueId, UUID businessId);
+
     List<Queue> findByBusinessIdAndIsActiveTrue(UUID businessId);
 
     List<Queue> findByBusinessIdAndIdInAndIsActiveTrue(

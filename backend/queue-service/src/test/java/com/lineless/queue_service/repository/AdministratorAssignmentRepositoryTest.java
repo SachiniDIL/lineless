@@ -53,6 +53,31 @@ class AdministratorAssignmentRepositoryTest extends AbstractRepositoryTest {
     }
 
     @Test
+    void shouldListBusinessAdminAssignmentsByBusinessAndScopeAssignmentLookup() {
+        Business business = createBusiness();
+        Business otherBusiness = createBusiness();
+        BusinessAdminAssignment active = createBusinessAdminAssignment(
+                business, UUID.randomUUID()
+        );
+        BusinessAdminAssignment revoked = createBusinessAdminAssignment(
+                business, UUID.randomUUID()
+        );
+        revoke(revoked);
+        createBusinessAdminAssignment(otherBusiness, UUID.randomUUID());
+
+        assertThat(businessAdminAssignmentRepository.findByBusinessIdAndRevokedAtIsNull(
+                business.getId()
+        )).extracting(BusinessAdminAssignment::getId).containsExactly(active.getId());
+        assertThat(businessAdminAssignmentRepository.findByBusinessIdOrderByCreatedAtDesc(
+                business.getId()
+        )).extracting(BusinessAdminAssignment::getId)
+                .containsExactlyInAnyOrder(active.getId(), revoked.getId());
+        assertThat(businessAdminAssignmentRepository.findByIdAndBusinessId(
+                active.getId(), otherBusiness.getId()
+        )).isEmpty();
+    }
+
+    @Test
     void shouldFindOnlyActiveQueueAdminBusinessAssignmentsForUserAndBusiness() {
         UUID adminUserId = UUID.randomUUID();
         Business business = createBusiness();
@@ -74,6 +99,32 @@ class AdministratorAssignmentRepositoryTest extends AbstractRepositoryTest {
                 adminUserId
         )).extracting(QueueAdminBusinessAssignment::getId)
                 .containsExactly(active.getId());
+    }
+
+    @Test
+    void shouldListQueueAdminParentAssignmentsByBusinessAndTarget() {
+        UUID userId = UUID.randomUUID();
+        Business business = createBusiness();
+        Business otherBusiness = createBusiness();
+        QueueAdminBusinessAssignment active = createQueueAdminBusinessAssignment(
+                business, userId
+        );
+        QueueAdminBusinessAssignment revoked = createQueueAdminBusinessAssignment(
+                business, UUID.randomUUID()
+        );
+        revoke(revoked);
+        createQueueAdminBusinessAssignment(otherBusiness, UUID.randomUUID());
+
+        assertThat(queueAdminBusinessAssignmentRepository
+                .findByAdminUserIdAndBusinessIdAndRevokedAtIsNull(userId, business.getId()))
+                .get().extracting(QueueAdminBusinessAssignment::getId).isEqualTo(active.getId());
+        assertThat(queueAdminBusinessAssignmentRepository.findByBusinessIdAndRevokedAtIsNull(
+                business.getId()
+        )).extracting(QueueAdminBusinessAssignment::getId).containsExactly(active.getId());
+        assertThat(queueAdminBusinessAssignmentRepository.findByBusinessIdOrderByCreatedAtDesc(
+                business.getId()
+        )).extracting(QueueAdminBusinessAssignment::getId)
+                .containsExactlyInAnyOrder(active.getId(), revoked.getId());
     }
 
     @Test
@@ -192,6 +243,51 @@ class AdministratorAssignmentRepositoryTest extends AbstractRepositoryTest {
         assertThat(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
                 adminUserId, business.getId()
         )).containsExactly(activeQueue.getId());
+    }
+
+    @Test
+    void shouldListQueueAssignmentsByBusinessAndParentWithCorrectActiveSemantics() {
+        Business business = createBusiness();
+        Queue queueOne = createQueue(business);
+        Queue queueTwo = createQueue(business);
+        UUID adminUserId = UUID.randomUUID();
+        QueueAdminBusinessAssignment activeParent = createQueueAdminBusinessAssignment(
+                business, adminUserId
+        );
+        QueueAdminAssignment activeChild = createQueueAdminAssignment(
+                activeParent, business, queueOne
+        );
+        QueueAdminAssignment revokedChild = createQueueAdminAssignment(
+                activeParent, business, queueTwo
+        );
+        revoke(revokedChild);
+        QueueAdminBusinessAssignment revokedParent = createQueueAdminBusinessAssignment(
+                business, UUID.randomUUID()
+        );
+        QueueAdminAssignment childUnderRevokedParent = createQueueAdminAssignment(
+                revokedParent, business, createQueue(business)
+        );
+        revoke(revokedParent);
+
+        assertThat(queueAdminAssignmentRepository.findActiveAssignmentsByBusinessId(
+                business.getId()
+        )).extracting(QueueAdminAssignment::getId).containsExactly(activeChild.getId());
+        assertThat(queueAdminAssignmentRepository.findAllAssignmentsByBusinessId(
+                business.getId()
+        )).extracting(QueueAdminAssignment::getId)
+                .containsExactlyInAnyOrder(
+                        activeChild.getId(), revokedChild.getId(), childUnderRevokedParent.getId()
+                );
+        assertThat(queueAdminAssignmentRepository.findActiveAssignmentsByParentAssignmentId(
+                activeParent.getId()
+        )).extracting(QueueAdminAssignment::getId).containsExactly(activeChild.getId());
+        assertThat(queueAdminAssignmentRepository.findAllAssignmentsByParentAssignmentId(
+                revokedParent.getId()
+        )).extracting(QueueAdminAssignment::getId)
+                .containsExactly(childUnderRevokedParent.getId());
+        assertThat(queueAdminAssignmentRepository.findByIdAndBusinessIdAndQueueId(
+                activeChild.getId(), business.getId(), queueTwo.getId()
+        )).isEmpty();
     }
 
     @Test
