@@ -1,6 +1,11 @@
 
 services:
 
+  # The base Compose topic initializer uses single-broker local settings.
+  kafka-topic-init:
+    profiles:
+      - local-development-only
+
   # ==========================================
   # POSTGRESQL
   # ==========================================

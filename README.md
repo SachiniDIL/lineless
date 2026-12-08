@@ -152,6 +152,35 @@ independently using its own Spring Boot configuration.
 The frontend communicates with the backend through
 the API Gateway.
 
+### Queue Service Kafka events
+
+Local Docker Compose provisions the Queue Service transactional outbox topic
+`queue-events` after Kafka passes its readiness check. The local topic uses one
+partition, replication factor 1, and a retention period of 604800000 ms (7 days).
+These settings are intended for the single-broker development environment and
+are not a production availability configuration.
+
+Queue Service publishes an event envelope with these fields:
+
+- `eventId`: stable outbox event UUID.
+- `eventType`: event name.
+- `aggregateType`: aggregate kind.
+- `aggregateId`: aggregate UUID.
+- `occurredAt`: outbox event creation timestamp.
+- `payload`: event-specific JSON data.
+
+The Kafka message key is `aggregateId`, so events for an aggregate use the same
+partition and retain their order. Delivery is at least once: an event can be
+published again if Kafka acknowledges it but Queue Service cannot persist the
+published marker in PostgreSQL. Consumers must deduplicate using `eventId`.
+
+Production Kafka should provision `queue-events` explicitly with a partition
+count, replication factor, minimum in-sync replica policy, and retention suited
+to the production cluster and consumer recovery requirements. Production broker
+security and endpoints must be supplied by the deployment environment; the
+local single-broker settings should not be copied as production durability
+settings.
+
 ## Production Deployment
 
 Production deployment uses the additional Compose
