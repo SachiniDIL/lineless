@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -155,7 +156,7 @@ class BusinessServiceTest {
         Business updated = businessService.updateBusiness(
                 businessId,
                 ownerId,
-                authorities("ROLE_BUSINESS_ADMIN"),
+                authorities("ROLE_USER"),
                 "New Name",
                 "New Description",
                 "FOOD",
@@ -195,23 +196,24 @@ class BusinessServiceTest {
     }
 
     @Test
-    void shouldRejectUpdateWhenBusinessAdminRoleIsMissingDespiteActiveAssignment() {
+    void shouldAllowUserWithActiveBusinessAdminAssignmentToUpdate() {
         UUID userId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), "Business");
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
-        org.mockito.Mockito.lenient()
-                .when(businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId))
+        when(businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId))
                 .thenReturn(true);
+        when(businessRepository.save(any(Business.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThatThrownBy(() -> businessService.updateBusiness(
+        Business updated = businessService.updateBusiness(
                 businessId,
                 userId,
                 authorities("ROLE_USER"),
-                "Changed", null, null, null, null, null)).isInstanceOf(BusinessAccessDeniedException.class);
+                "Changed", null, null, null, null, null);
 
-        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
-        verify(businessRepository, never()).save(any());
+        assertThat(updated.getName()).isEqualTo("Changed");
+        verify(businessAdminAssignmentRepository).existsActiveAssignment(userId, businessId);
     }
 
     @Test
@@ -220,9 +222,8 @@ class BusinessServiceTest {
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(adminId, "Created Business");
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
-        org.mockito.Mockito.lenient()
-                .when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
-                .thenReturn(true);
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(false);
 
         assertThatThrownBy(() -> businessService.updateBusiness(
                 businessId,
@@ -230,7 +231,7 @@ class BusinessServiceTest {
                 authorities("ROLE_ADMIN"),
                 "Changed", null, null, null, null, null)).isInstanceOf(BusinessAccessDeniedException.class);
 
-        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
+        verify(businessAdminAssignmentRepository).existsActiveAssignment(adminId, businessId);
         verify(businessRepository, never()).save(any());
     }
 
@@ -255,7 +256,6 @@ class BusinessServiceTest {
     @Test
     void shouldReturnBusinessRegardlessOfItsPublicFlag() {
         UUID ownerId = UUID.randomUUID();
-        UUID otherUserId = UUID.randomUUID();
         UUID privateBusinessId = UUID.randomUUID();
         Business privateBusiness = createBusiness(ownerId, "Private");
         privateBusiness.setId(privateBusinessId);
@@ -292,12 +292,24 @@ class BusinessServiceTest {
                 .thenReturn(List.of(createBusinessAdminAssignment(adminId, business, null)));
 
         assertThat(businessService.getBusinessesByOwner(
-                adminId, authorities("ROLE_BUSINESS_ADMIN")
+                adminId, authorities("ROLE_USER")
         )).containsExactly(business);
 
         verify(businessAdminAssignmentRepository)
                 .findByAdminUserIdAndRevokedAtIsNull(adminId);
         verify(businessRepository, never()).findByCreatedByUserId(adminId);
+    }
+
+    @Test
+    void shouldListAssignedBusinessesForAdminRoleFromActiveAssignments() {
+        UUID adminId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), "Assigned Business");
+        when(businessAdminAssignmentRepository.findByAdminUserIdAndRevokedAtIsNull(adminId))
+                .thenReturn(List.of(createBusinessAdminAssignment(adminId, business, null)));
+
+        assertThat(businessService.getBusinessesByOwner(
+                adminId, authorities("ROLE_ADMIN")
+        )).containsExactly(business);
     }
 
     @Test
@@ -307,7 +319,7 @@ class BusinessServiceTest {
                 .thenReturn(List.of());
 
         assertThatThrownBy(() -> businessService.getBusinessesByOwner(
-                adminId, authorities("ROLE_BUSINESS_ADMIN")
+                adminId, authorities("ROLE_USER")
         )).isInstanceOf(BusinessAccessDeniedException.class);
     }
 
@@ -321,7 +333,7 @@ class BusinessServiceTest {
                 .thenReturn(List.of());
 
         assertThatThrownBy(() -> businessService.getBusinessesByOwner(
-                creatorId, authorities("ROLE_BUSINESS_ADMIN")
+                creatorId, authorities("ROLE_USER")
         )).isInstanceOf(BusinessAccessDeniedException.class);
 
         verify(businessRepository, never()).findByCreatedByUserId(creatorId);
@@ -340,22 +352,42 @@ class BusinessServiceTest {
                 .thenReturn(List.of(active));
 
         assertThat(businessService.getBusinessesByOwner(
-                adminId, authorities("ROLE_BUSINESS_ADMIN")
+                adminId, authorities("ROLE_USER")
         )).containsExactly(activeBusiness)
                 .doesNotContain(revoked.getBusiness());
     }
 
     @Test
-    void shouldDenyBusinessMineListingForPlatformAdminQueueAdminOrUserRole() {
+    void shouldDenyBusinessMineListingForUserOrAdminWithoutActiveAssignment() {
         UUID userId = UUID.randomUUID();
-        for (String role : List.of("ROLE_ADMIN", "ROLE_QUEUE_ADMIN", "ROLE_USER")) {
+        when(businessAdminAssignmentRepository.findByAdminUserIdAndRevokedAtIsNull(userId))
+                .thenReturn(List.of());
+        for (String role : List.of("ROLE_ADMIN", "ROLE_USER")) {
             assertThatThrownBy(() -> businessService.getBusinessesByOwner(
                     userId, authorities(role)
             )).isInstanceOf(BusinessAccessDeniedException.class);
         }
 
+        verify(businessAdminAssignmentRepository, times(2))
+                .findByAdminUserIdAndRevokedAtIsNull(userId);
+    }
+
+    @Test
+    void shouldOnlyReturnBusinessesAssignedToTheRequestedUser() {
+        UUID userId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+        Business ownBusiness = createBusiness(UUID.randomUUID(), "Own Assignment");
+        when(businessAdminAssignmentRepository.findByAdminUserIdAndRevokedAtIsNull(userId))
+                .thenReturn(List.of(createBusinessAdminAssignment(userId, ownBusiness, null)));
+
+        assertThat(businessService.getBusinessesByOwner(
+                userId, authorities("ROLE_USER")
+        )).containsExactly(ownBusiness)
+                .doesNotContain(createBusiness(UUID.randomUUID(), "Other User Business"));
+        verify(businessAdminAssignmentRepository)
+                .findByAdminUserIdAndRevokedAtIsNull(userId);
         verify(businessAdminAssignmentRepository, never())
-                .findByAdminUserIdAndRevokedAtIsNull(any());
+                .findByAdminUserIdAndRevokedAtIsNull(otherUserId);
     }
 
     @Test
@@ -379,7 +411,6 @@ class BusinessServiceTest {
     void shouldRejectBusinessAdminDeletionEvenWithActiveAssignment() {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
-        Business business = createBusiness(ownerId, "Business");
         org.mockito.Mockito.lenient()
                 .when(businessAdminAssignmentRepository.existsActiveAssignment(ownerId, businessId))
                 .thenReturn(true);

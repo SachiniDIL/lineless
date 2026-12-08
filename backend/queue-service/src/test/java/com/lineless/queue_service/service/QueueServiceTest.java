@@ -197,10 +197,10 @@ class QueueServiceTest {
 
         when(businessRepository.findById(businessId))
                 .thenReturn(Optional.of(business));
-        lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
                 queueAdminId,
                 businessId
-        )).thenReturn(true);
+        )).thenReturn(false);
 
         assertThatThrownBy(() ->
                 queueService.createQueue(
@@ -216,22 +216,23 @@ class QueueServiceTest {
                 ))
                 .isInstanceOf(BusinessAccessDeniedException.class);
 
-        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
+        verify(businessAdminAssignmentRepository)
+                .existsActiveAssignment(queueAdminId, businessId);
         verify(queueRepository, never()).save(any());
     }
 
     @Test
-    void shouldRejectCreateByPlatformAdminEvenIfTheyCreatedTheBusiness() {
+    void shouldRejectCreateByPlatformAdminWithoutBusinessAdminAssignment() {
         UUID platformAdminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(platformAdminId, businessId);
 
         when(businessRepository.findById(businessId))
                 .thenReturn(Optional.of(business));
-        lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
                 platformAdminId,
                 businessId
-        )).thenReturn(true);
+        )).thenReturn(false);
 
         assertThatThrownBy(() ->
                 queueService.createQueue(
@@ -247,7 +248,8 @@ class QueueServiceTest {
                 ))
                 .isInstanceOf(BusinessAccessDeniedException.class);
 
-        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
+        verify(businessAdminAssignmentRepository)
+                .existsActiveAssignment(platformAdminId, businessId);
         verify(queueRepository, never()).save(any());
     }
 
@@ -288,7 +290,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(creatorId, businessId);
-        Queue queue = createQueue(creatorId, business, "Old Queue");
+        Queue queue = createQueue(business, "Old Queue");
         queue.setId(queueId);
         queue.setActive(false);
 
@@ -342,7 +344,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue queue = createQueue(UUID.randomUUID(), business, "Assigned Queue");
+        Queue queue = createQueue(business, "Assigned Queue");
         queue.setId(queueId);
         queue.setActive(false);
 
@@ -390,7 +392,7 @@ class QueueServiceTest {
         UUID assignedQueueId = UUID.randomUUID();
         UUID otherQueueId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue otherQueue = createQueue(UUID.randomUUID(), business, "Other Queue");
+        Queue otherQueue = createQueue(business, "Other Queue");
         otherQueue.setId(otherQueueId);
 
         when(queueRepository.findByIdForUpdate(otherQueueId))
@@ -428,7 +430,7 @@ class QueueServiceTest {
         UUID otherBusinessId = UUID.randomUUID();
         UUID otherQueueId = UUID.randomUUID();
         Business otherBusiness = createBusiness(UUID.randomUUID(), otherBusinessId);
-        Queue otherQueue = createQueue(UUID.randomUUID(), otherBusiness, "Foreign Queue");
+        Queue otherQueue = createQueue(otherBusiness, "Foreign Queue");
         otherQueue.setId(otherQueueId);
 
         when(queueRepository.findByIdForUpdate(otherQueueId))
@@ -457,7 +459,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        Queue queue = createQueue(business, "Queue");
         queue.setId(queueId);
 
         when(queueRepository.findByIdForUpdate(queueId))
@@ -486,7 +488,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        Queue queue = createQueue(business, "Queue");
         queue.setId(queueId);
 
         when(queueRepository.findByIdForUpdate(queueId))
@@ -515,7 +517,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(creatorId, businessId);
-        Queue queue = createQueue(creatorId, business, "Queue");
+        Queue queue = createQueue(business, "Queue");
         queue.setId(queueId);
 
         when(queueRepository.findByIdForUpdate(queueId))
@@ -548,14 +550,14 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(platformAdminId, businessId);
-        Queue queue = createQueue(platformAdminId, business, "Queue");
+        Queue queue = createQueue(business, "Queue");
         queue.setId(queueId);
 
         when(queueRepository.findByIdForUpdate(queueId))
                 .thenReturn(Optional.of(queue));
-        lenient().when(businessAdminAssignmentRepository.existsActiveAssignment(
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
                 platformAdminId, businessId
-        )).thenReturn(true);
+        )).thenReturn(false);
 
         assertThatThrownBy(() -> queueService.updateQueue(
                 queueId,
@@ -573,7 +575,8 @@ class QueueServiceTest {
                 queueId, platformAdminId, authorities("ROLE_ADMIN")
         )).isInstanceOf(QueueAccessDeniedException.class);
 
-        verify(businessAdminAssignmentRepository, never()).existsActiveAssignment(any(), any());
+        verify(businessAdminAssignmentRepository, times(2))
+                .existsActiveAssignment(platformAdminId, businessId);
         verify(queueRepository, never()).save(any());
         verify(queueRepository, never()).delete(any());
     }
@@ -584,7 +587,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue existing = createQueue(UUID.randomUUID(), business, "Main");
+        Queue existing = createQueue(business, "Main");
         existing.setId(queueId);
 
         when(queueRepository.findByIdForUpdate(queueId))
@@ -658,7 +661,7 @@ class QueueServiceTest {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, businessId);
-        Queue active = createQueue(ownerId, business, "Active");
+        Queue active = createQueue(business, "Active");
 
         when(businessRepository.findById(businessId))
                 .thenReturn(Optional.of(business));
@@ -668,7 +671,7 @@ class QueueServiceTest {
                 .thenReturn(true);
 
         assertThat(queueService.getActiveQueuesByBusiness(
-                businessId, ownerId, authorities("ROLE_BUSINESS_ADMIN")
+                businessId, ownerId, authorities("ROLE_USER")
         ))
                 .containsExactly(active);
     }
@@ -679,8 +682,8 @@ class QueueServiceTest {
         UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(creatorId, businessId);
-        Queue firstQueue = createQueue(creatorId, business, "First");
-        Queue secondQueue = createQueue(creatorId, business, "Second");
+        Queue firstQueue = createQueue(business, "First");
+        Queue secondQueue = createQueue(business, "Second");
 
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
@@ -689,8 +692,26 @@ class QueueServiceTest {
                 .thenReturn(List.of(firstQueue, secondQueue));
 
         assertThat(queueService.getActiveQueuesByBusiness(
-                businessId, adminId, authorities("ROLE_BUSINESS_ADMIN")
+                businessId, adminId, authorities("ROLE_USER")
         )).containsExactly(firstQueue, secondQueue);
+    }
+
+    @Test
+    void shouldListAllActiveQueuesForAdminWithBusinessAdminAssignment() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue activeQueue = createQueue(business, "Active");
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(true);
+        when(queueRepository.findByBusinessIdAndIsActiveTrue(businessId))
+                .thenReturn(List.of(activeQueue));
+
+        assertThat(queueService.getActiveQueuesByBusiness(
+                businessId, adminId, authorities("ROLE_ADMIN")
+        )).containsExactly(activeQueue);
     }
 
     @Test
@@ -701,9 +722,12 @@ class QueueServiceTest {
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(businessAdminAssignmentRepository.existsActiveAssignment(creatorId, businessId))
                 .thenReturn(false);
+        when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                creatorId, businessId
+        )).thenReturn(List.of());
 
         assertThatThrownBy(() -> queueService.getActiveQueuesByBusiness(
-                businessId, creatorId, authorities("ROLE_BUSINESS_ADMIN")
+                businessId, creatorId, authorities("ROLE_USER")
         )).isInstanceOf(BusinessAccessDeniedException.class);
         verify(queueRepository, never()).findByBusinessIdAndIsActiveTrue(any());
     }
@@ -713,8 +737,13 @@ class QueueServiceTest {
         UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue assignedQueue = createQueue(UUID.randomUUID(), business, "Assigned");
-        List<UUID> assignedQueueIds = List.of(UUID.randomUUID(), UUID.randomUUID());
+        Queue assignedQueue = createQueue(business, "Assigned");
+        Queue unassignedQueue = createQueue(business, "Not assigned");
+        UUID assignedQueueId = UUID.randomUUID();
+        UUID unassignedQueueId = UUID.randomUUID();
+        assignedQueue.setId(assignedQueueId);
+        unassignedQueue.setId(unassignedQueueId);
+        List<UUID> assignedQueueIds = List.of(assignedQueueId);
 
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
@@ -725,16 +754,18 @@ class QueueServiceTest {
         )).thenReturn(List.of(assignedQueue));
 
         assertThat(queueService.getActiveQueuesByBusiness(
-                businessId, adminId, authorities("ROLE_QUEUE_ADMIN")
+                businessId, adminId, authorities("ROLE_USER")
         )).containsExactly(assignedQueue);
         verify(queueRepository).findByBusinessIdAndIdInAndIsActiveTrue(
                 businessId, assignedQueueIds
         );
         verify(queueRepository, never()).findByBusinessIdAndIsActiveTrue(any());
+        assertThat(assignedQueueIds).containsExactly(assignedQueueId)
+                .doesNotContain(unassignedQueue.getId());
     }
 
     @Test
-    void shouldReturnEmptyListWhenQueueAdminHasNoActiveQueueAssignments() {
+    void shouldDenyWhenQueueAdminHasNoActiveQueueAssignments() {
         UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         when(businessRepository.findById(businessId))
@@ -743,18 +774,55 @@ class QueueServiceTest {
                 adminId, businessId
         )).thenReturn(List.of());
 
-        assertThat(queueService.getActiveQueuesByBusiness(
-                businessId, adminId, authorities("ROLE_QUEUE_ADMIN")
-        )).isEmpty();
+        assertThatThrownBy(() -> queueService.getActiveQueuesByBusiness(
+                businessId, adminId, authorities("ROLE_USER")
+        )).isInstanceOf(BusinessAccessDeniedException.class);
         verify(queueRepository, never()).findByBusinessIdAndIdInAndIsActiveTrue(any(), anyList());
     }
 
     @Test
-    void shouldDenyCreatorAndPlatformAdminWithoutAdministratorRoleAndAssignment() {
+    void shouldDenyWhenQueueAdminAssignmentIsScopedToAnotherBusinessOrQueue() {
+        UUID adminId = UUID.randomUUID();
+        UUID requestedBusinessId = UUID.randomUUID();
+        when(businessRepository.findById(requestedBusinessId))
+                .thenReturn(Optional.of(createBusiness(UUID.randomUUID(), requestedBusinessId)));
+        when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                adminId, requestedBusinessId
+        )).thenReturn(List.of());
+
+        assertThatThrownBy(() -> queueService.getActiveQueuesByBusiness(
+                requestedBusinessId, adminId, authorities("ROLE_USER")
+        )).isInstanceOf(BusinessAccessDeniedException.class);
+        verify(queueAdminAssignmentRepository)
+                .findActiveQueueIdsForUserAndBusiness(adminId, requestedBusinessId);
+        verify(queueRepository, never()).findByBusinessIdAndIdInAndIsActiveTrue(any(), anyList());
+    }
+
+    @Test
+    void shouldDenyWhenParentOrChildQueueAdminAssignmentIsNotActive() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        when(businessRepository.findById(businessId))
+                .thenReturn(Optional.of(createBusiness(UUID.randomUUID(), businessId)));
+        when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(adminId, businessId))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> queueService.getActiveQueuesByBusiness(
+                businessId, adminId, authorities("ROLE_USER")
+        )).isInstanceOf(BusinessAccessDeniedException.class);
+    }
+
+    @Test
+    void shouldDenyCreatorAndPlatformAdminWithoutAssignments() {
         UUID creatorId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         when(businessRepository.findById(businessId))
                 .thenReturn(Optional.of(createBusiness(creatorId, businessId)));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(creatorId, businessId))
+                .thenReturn(false);
+        when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                creatorId, businessId
+        )).thenReturn(List.of());
 
         assertThatThrownBy(() -> queueService.getActiveQueuesByBusiness(
                 businessId, creatorId, authorities("ROLE_USER")
@@ -762,35 +830,42 @@ class QueueServiceTest {
         assertThatThrownBy(() -> queueService.getActiveQueuesByBusiness(
                 businessId, creatorId, authorities("ROLE_ADMIN")
         )).isInstanceOf(BusinessAccessDeniedException.class);
-        verifyNoInteractions(queueAdminAssignmentRepository);
+        verify(queueAdminAssignmentRepository, times(2))
+                .findActiveQueueIdsForUserAndBusiness(creatorId, businessId);
     }
 
     @Test
-    void shouldPreferBusinessAdminAssignmentWhenUserHasBothRoles() {
+    void shouldReturnBusinessQueuesWithoutDuplicatesWhenUserHasBothAssignments() {
         UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue activeQueue = createQueue(adminId, business, "All queues");
+        Queue activeQueue = createQueue(business, "All queues");
+        Queue otherActiveQueue = createQueue(business, "Other active queue");
+        UUID activeQueueId = UUID.randomUUID();
+        activeQueue.setId(activeQueueId);
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
                 .thenReturn(true);
         when(queueRepository.findByBusinessIdAndIsActiveTrue(businessId))
-                .thenReturn(List.of(activeQueue));
+                .thenReturn(List.of(activeQueue, otherActiveQueue));
+        lenient().when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                adminId, businessId
+        )).thenReturn(List.of(activeQueueId));
 
         assertThat(queueService.getActiveQueuesByBusiness(
                 businessId,
                 adminId,
-                authorities("ROLE_BUSINESS_ADMIN", "ROLE_QUEUE_ADMIN")
-        )).containsExactly(activeQueue);
+                authorities("ROLE_USER")
+        )).containsExactly(activeQueue, otherActiveQueue);
         verifyNoInteractions(queueAdminAssignmentRepository);
     }
 
     @Test
-    void shouldUseQueueAdminPathWhenDualRoleUserHasNoBusinessAdminAssignment() {
+    void shouldUseQueueAdminAssignmentsWhenNoBusinessAdminAssignmentExists() {
         UUID adminId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue assignedQueue = createQueue(adminId, business, "Assigned");
+        Queue assignedQueue = createQueue(business, "Assigned");
         List<UUID> assignedQueueIds = List.of(UUID.randomUUID());
 
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
@@ -806,18 +881,41 @@ class QueueServiceTest {
         assertThat(queueService.getActiveQueuesByBusiness(
                 businessId,
                 adminId,
-                authorities("ROLE_BUSINESS_ADMIN", "ROLE_QUEUE_ADMIN")
+                authorities("ROLE_USER")
+        )).containsExactly(assignedQueue);
+    }
+
+    @Test
+    void shouldAllowAdminWithActiveQueueAdminAssignmentsToSeeOnlyAssignedQueues() {
+        UUID adminId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        Business business = createBusiness(UUID.randomUUID(), businessId);
+        Queue assignedQueue = createQueue(business, "Assigned");
+        UUID assignedQueueId = UUID.randomUUID();
+        assignedQueue.setId(assignedQueueId);
+        List<UUID> assignedQueueIds = List.of(assignedQueueId);
+
+        when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
+                .thenReturn(false);
+        when(queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
+                adminId, businessId
+        )).thenReturn(assignedQueueIds);
+        when(queueRepository.findByBusinessIdAndIdInAndIsActiveTrue(businessId, assignedQueueIds))
+                .thenReturn(List.of(assignedQueue));
+
+        assertThat(queueService.getActiveQueuesByBusiness(
+                businessId, adminId, authorities("ROLE_ADMIN")
         )).containsExactly(assignedQueue);
     }
 
     @Test
     void shouldAllowNonOwnerToViewQueuesOfPublicBusinessIncludingInactiveQueues() {
         UUID ownerId = UUID.randomUUID();
-        UUID userId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, businessId);
-        Queue active = createQueue(ownerId, business, "Active");
-        Queue inactive = createQueue(ownerId, business, "Inactive");
+        Queue active = createQueue(business, "Active");
+        Queue inactive = createQueue(business, "Inactive");
         inactive.setActive(false);
 
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
@@ -832,7 +930,7 @@ class QueueServiceTest {
     void shouldAllowAnonymousUserToViewQueuesOfPublicBusiness() {
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue queue = createQueue(UUID.randomUUID(), business, "Public Queue");
+        Queue queue = createQueue(business, "Public Queue");
 
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
@@ -846,7 +944,7 @@ class QueueServiceTest {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, businessId);
-        Queue queue = createQueue(ownerId, business, "Main");
+        Queue queue = createQueue(business, "Main");
 
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
@@ -860,7 +958,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
         business.setPublic(false);
-        Queue queue = createQueue(UUID.randomUUID(), business, "Legacy Private Queue");
+        Queue queue = createQueue(business, "Legacy Private Queue");
 
         when(businessRepository.findById(businessId)).thenReturn(Optional.of(business));
         when(queueRepository.findByBusinessId(businessId)).thenReturn(List.of(queue));
@@ -887,7 +985,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        Queue queue = createQueue(business, "Queue");
         queue.setId(queueId);
 
         when(queueRepository.findByIdForUpdate(queueId))
@@ -910,7 +1008,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        Queue queue = createQueue(business, "Queue");
         queue.setId(queueId);
         when(queueRepository.findByIdForUpdate(queueId)).thenReturn(Optional.of(queue));
         when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
@@ -930,7 +1028,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        Queue queue = createQueue(business, "Queue");
         queue.setId(queueId);
         when(queueRepository.findByIdForUpdate(queueId)).thenReturn(Optional.of(queue));
         when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
@@ -951,7 +1049,7 @@ class QueueServiceTest {
         UUID businessId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
         Business business = createBusiness(UUID.randomUUID(), businessId);
-        Queue queue = createQueue(UUID.randomUUID(), business, "Queue");
+        Queue queue = createQueue(business, "Queue");
         queue.setId(queueId);
         when(queueRepository.findByIdForUpdate(queueId)).thenReturn(Optional.of(queue));
         when(businessAdminAssignmentRepository.existsActiveAssignment(adminId, businessId))
@@ -987,7 +1085,7 @@ class QueueServiceTest {
         return business;
     }
 
-    private Queue createQueue(UUID ownerId, Business business, String name) {
+    private Queue createQueue(Business business, String name) {
         Queue queue = BeanUtils.instantiateClass(Queue.class);
         queue.setBusiness(business);
         queue.setName(name);

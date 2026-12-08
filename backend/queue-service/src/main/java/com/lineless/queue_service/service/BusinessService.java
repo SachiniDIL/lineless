@@ -111,10 +111,9 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Business> getBusinessesByOwner(
             UUID userId,
-            Collection<? extends GrantedAuthority> authorities
+            Collection<? extends GrantedAuthority> ignoredAuthorities
     ) {
         validateOwner(userId);
-        administratorAuthorizationService.requireBusinessAdminRole(authorities);
 
         List<BusinessAdminAssignment> assignments = businessAdminAssignmentRepository
                 .findByAdminUserIdAndRevokedAtIsNull(userId);
@@ -216,14 +215,12 @@ public class BusinessService {
         }
 
         try {
-            ZoneId.of(normalized);
+            return ZoneId.of(normalized).getId();
         } catch (ZoneRulesException exception) {
             throw new BusinessValidationException(
                     "Invalid timezone ID: " + normalized
             );
         }
-
-        return normalized;
     }
 
     private String normalizeOptional(String value) {

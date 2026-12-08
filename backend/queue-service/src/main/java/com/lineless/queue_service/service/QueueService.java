@@ -2,6 +2,7 @@ package com.lineless.queue_service.service;
 
 import com.lineless.queue_service.entity.Business;
 import com.lineless.queue_service.entity.Queue;
+import com.lineless.queue_service.exception.BusinessAccessDeniedException;
 import com.lineless.queue_service.exception.BusinessNotFoundException;
 import com.lineless.queue_service.exception.DuplicateQueueNameException;
 import com.lineless.queue_service.exception.QueueInUseException;
@@ -115,7 +116,7 @@ public class QueueService {
 
     @Transactional(readOnly = true)
     public List<Queue> getQueuesVisibleToUser(UUID businessId) {
-        Business business = businessRepository.findById(requireId(businessId, "business ID"))
+        businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
 
         return queueRepository.findByBusinessId(businessId);
@@ -125,33 +126,23 @@ public class QueueService {
     public List<Queue> getActiveQueuesByBusiness(
             UUID businessId,
             UUID actingUserId,
-            Collection<? extends GrantedAuthority> authorities
+            Collection<? extends GrantedAuthority> ignoredAuthorities
     ) {
         validateOwner(actingUserId);
         businessRepository.findById(requireId(businessId, "business ID"))
                 .orElseThrow(() -> new BusinessNotFoundException(businessId));
 
-        if (hasAuthority(authorities, "ROLE_BUSINESS_ADMIN")
-                && businessAdminAssignmentRepository.existsActiveAssignment(
-                        actingUserId,
-                        businessId
-                )) {
-            administratorAuthorizationService.requireBusinessAdmin(
-                    actingUserId,
-                    authorities,
-                    businessId
-            );
+        if (businessAdminAssignmentRepository.existsActiveAssignment(actingUserId, businessId)) {
             return queueRepository.findByBusinessIdAndIsActiveTrue(businessId);
         }
 
-        administratorAuthorizationService.requireQueueAdminRole(authorities);
         List<UUID> assignedQueueIds =
                 queueAdminAssignmentRepository.findActiveQueueIdsForUserAndBusiness(
                         actingUserId,
                         businessId
                 );
         if (assignedQueueIds.isEmpty()) {
-            return List.of();
+            throw new BusinessAccessDeniedException();
         }
         return queueRepository.findByBusinessIdAndIdInAndIsActiveTrue(
                 businessId,
@@ -245,15 +236,6 @@ public class QueueService {
             }
         }
         return false;
-    }
-
-    private boolean hasAuthority(
-            Collection<? extends GrantedAuthority> authorities,
-            String expectedAuthority
-    ) {
-        return authorities != null
-                && authorities.stream()
-                .anyMatch(authority -> expectedAuthority.equals(authority.getAuthority()));
     }
 
     private UUID requireId(UUID id, String fieldName) {
