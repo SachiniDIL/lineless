@@ -26,10 +26,9 @@ public class AdministratorAuthorizationService {
 
     public void requireBusinessAdmin(
             UUID userId,
-            Collection<? extends GrantedAuthority> authorities,
+            Collection<? extends GrantedAuthority> ignoredAuthorities,
             UUID businessId
     ) {
-        requireBusinessAdminRole(authorities);
         if (!businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId)) {
             throw new BusinessAccessDeniedException(businessId);
         }
@@ -38,7 +37,7 @@ public class AdministratorAuthorizationService {
     public void requireBusinessAdminRole(
             Collection<? extends GrantedAuthority> authorities
     ) {
-        if (!hasAuthority(authorities, ROLE_BUSINESS_ADMIN)) {
+        if (lacksAuthority(authorities, ROLE_BUSINESS_ADMIN)) {
             throw new BusinessAccessDeniedException();
         }
     }
@@ -46,7 +45,7 @@ public class AdministratorAuthorizationService {
     public void requireQueueAdminRole(
             Collection<? extends GrantedAuthority> authorities
     ) {
-        if (!hasAuthority(authorities, ROLE_QUEUE_ADMIN)) {
+        if (lacksAuthority(authorities, ROLE_QUEUE_ADMIN)) {
             throw new BusinessAccessDeniedException();
         }
     }
@@ -61,17 +60,17 @@ public class AdministratorAuthorizationService {
 
     public void requireQueueManagement(
             UUID userId,
-            Collection<? extends GrantedAuthority> authorities,
+            Collection<? extends GrantedAuthority> ignoredAuthorities,
             UUID businessId,
             UUID queueId
     ) {
-        if (hasAuthority(authorities, ROLE_BUSINESS_ADMIN)
-                && businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId)) {
+        if (businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId)) {
             return;
         }
 
-        if (hasAuthority(authorities, ROLE_QUEUE_ADMIN)
-                && queueAdminAssignmentRepository.existsActiveAssignment(userId, businessId, queueId)) {
+        if (queueAdminAssignmentRepository.existsActiveAssignment(
+                userId, businessId, queueId
+        )) {
             return;
         }
 
@@ -79,7 +78,7 @@ public class AdministratorAuthorizationService {
     }
 
     public void requirePlatformAdmin(Collection<? extends GrantedAuthority> authorities) {
-        if (!hasAuthority(authorities, ROLE_ADMIN)) {
+        if (lacksAuthority(authorities, ROLE_ADMIN)) {
             throw new QueueValidationException(
                     "User is not authorized to perform this platform operation",
                     QueueValidationCategory.FORBIDDEN
@@ -87,12 +86,12 @@ public class AdministratorAuthorizationService {
         }
     }
 
-    private boolean hasAuthority(
+    private boolean lacksAuthority(
             Collection<? extends GrantedAuthority> authorities,
             String expectedAuthority
     ) {
-        return authorities != null
-                && authorities.stream()
-                .anyMatch(authority -> expectedAuthority.equals(authority.getAuthority()));
+        return authorities == null
+                || authorities.stream()
+                .noneMatch(authority -> expectedAuthority.equals(authority.getAuthority()));
     }
 }
