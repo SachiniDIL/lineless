@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -110,6 +111,66 @@ class OutboxEventPublisherTest {
 
         verify(outboxClaimService).releaseClaim(eventId, claimToken);
         verify(outboxClaimService, never()).markPublished(eq(eventId), eq(claimToken));
+    }
+
+    @Test
+    void shouldRetrySameEventWhenKafkaAcknowledgesButDatabaseMarkFails() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID aggregateId = UUID.randomUUID();
+        UUID firstClaimToken = UUID.randomUUID();
+        UUID retryClaimToken = UUID.randomUUID();
+        var payload = JsonNodeFactory.instance.objectNode()
+                .put("entryId", UUID.randomUUID().toString())
+                .put("ticketNumber", 42);
+        OutboxEventEnvelope originalEvent = new OutboxEventEnvelope(
+                eventId,
+                "QUEUE_ENTRY_JOINED",
+                "QueueEntry",
+                aggregateId,
+                Instant.parse("2026-12-01T10:15:30Z"),
+                payload
+        );
+        when(outboxClaimService.claimBatch(25, Duration.ofMinutes(2)))
+                .thenReturn(new ClaimedOutboxBatch(firstClaimToken, List.of(originalEvent)))
+                .thenReturn(new ClaimedOutboxBatch(retryClaimToken, List.of(originalEvent)));
+        when(outboxClaimService.renewClaim(eventId, firstClaimToken, Duration.ofMinutes(2)))
+                .thenReturn(true);
+        when(outboxClaimService.renewClaim(eventId, retryClaimToken, Duration.ofMinutes(2)))
+                .thenReturn(true);
+        AtomicBoolean published = new AtomicBoolean(false);
+        when(outboxClaimService.markPublished(eventId, firstClaimToken))
+                .thenThrow(new IllegalStateException("PostgreSQL acknowledgement failed"));
+        when(outboxClaimService.markPublished(eventId, retryClaimToken)).thenAnswer(invocation -> {
+            published.set(true);
+            return true;
+        });
+        when(kafkaTemplate.send(anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(null))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        publisher.publishPendingEvents();
+
+        assertThat(published).isFalse();
+        verify(outboxClaimService, never()).releaseClaim(eventId, firstClaimToken);
+
+        publisher.publishPendingEvents();
+
+        assertThat(published).isTrue();
+        ArgumentCaptor<String> serializedMessages = ArgumentCaptor.forClass(String.class);
+        verify(kafkaTemplate, org.mockito.Mockito.times(2))
+                .send(eq("queue-events"), eq(aggregateId.toString()), serializedMessages.capture());
+        var firstMessage = objectMapper.readTree(serializedMessages.getAllValues().get(0));
+        var retriedMessage = objectMapper.readTree(serializedMessages.getAllValues().get(1));
+        assertThat(firstMessage.get("eventId").asString()).isEqualTo(eventId.toString());
+        assertThat(retriedMessage.get("eventId").asString()).isEqualTo(eventId.toString());
+        assertThat(firstMessage.get("payload")).isEqualTo(retriedMessage.get("payload"));
+        assertThat(firstMessage.get("payload").get("ticketNumber").asInt()).isEqualTo(42);
+
+        InOrder order = org.mockito.Mockito.inOrder(kafkaTemplate, outboxClaimService);
+        order.verify(kafkaTemplate).send(eq("queue-events"), eq(aggregateId.toString()), anyString());
+        order.verify(outboxClaimService).markPublished(eventId, firstClaimToken);
+        order.verify(kafkaTemplate).send(eq("queue-events"), eq(aggregateId.toString()), anyString());
+        order.verify(outboxClaimService).markPublished(eventId, retryClaimToken);
     }
 
     @Test
