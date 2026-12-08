@@ -20,8 +20,10 @@ import com.lineless.queue_service.repository.QueueOperationRepository;
 import com.lineless.queue_service.repository.QueueRepository;
 import com.lineless.queue_service.repository.QueueSessionRepository;
 import com.lineless.queue_service.repository.SessionOperationRepository;
+import org.hibernate.exception.ConstraintViolationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +32,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.time.ZoneId;
 import java.time.zone.ZoneRulesException;
 import java.util.Collection;
@@ -151,6 +154,7 @@ public class QueueSessionService {
         validateActingUser(actingUserId);
         requireId(queueId, "queue ID");
         validateSessionSchedule(sessionDate, scheduledStartAt);
+        Instant normalizedScheduledStartAt = scheduledStartAt.truncatedTo(ChronoUnit.MICROS);
 
         Queue queue = queueRepository.findByIdForUpdate(queueId)
                 .orElseThrow(() -> new QueueNotFoundException(queueId));
@@ -162,22 +166,17 @@ public class QueueSessionService {
         );
 
         ZoneId businessZone = resolveBusinessZone(queue);
-        if (!scheduledStartAt.atZone(businessZone).toLocalDate().equals(sessionDate)) {
+        if (!normalizedScheduledStartAt.atZone(businessZone).toLocalDate().equals(sessionDate)) {
             throw new QueueValidationException(
                     "Scheduled start time must be on the session's business date"
             );
         }
 
-        QueueSession existingSession = queueSessionRepository
-                .findByQueueIdAndSessionDate(queueId, sessionDate)
-                .orElse(null);
-        if (existingSession != null) {
-            if (existingSession.getStatus() == QueueSessionStatus.OPEN) {
-                return existingSession;
-            }
+        if (queueSessionRepository
+                .findByQueueIdAndScheduledStartAt(queueId, normalizedScheduledStartAt)
+                .isPresent()) {
             throw new QueueValidationException(
-                    "A session already exists for this queue and date in status "
-                            + existingSession.getStatus(),
+                    "A session already exists for this queue and scheduled start time",
                     QueueValidationCategory.CONFLICT
             );
         }
@@ -192,7 +191,7 @@ public class QueueSessionService {
             );
         }
 
-        return createOpenSession(queue, sessionDate, scheduledStartAt, actingUserId);
+        return createOpenSession(queue, sessionDate, normalizedScheduledStartAt, actingUserId);
     }
 
     @Transactional
@@ -328,9 +327,32 @@ public class QueueSessionService {
         session.setNextTicketNumber(1);
         session.setOpenedAt(Instant.now());
 
-        QueueSession savedSession = queueSessionRepository.saveAndFlush(session);
+        QueueSession savedSession;
+        try {
+            savedSession = queueSessionRepository.saveAndFlush(session);
+        } catch (DataIntegrityViolationException exception) {
+            if (isDuplicateSessionStartConflict(exception)) {
+                throw new QueueValidationException(
+                        "A session already exists for this queue and scheduled start time",
+                        QueueValidationCategory.CONFLICT
+                );
+            }
+            throw exception;
+        }
         recordTransition(savedSession, actingOwnerUserId, SessionOperationType.OPENED, null);
         return savedSession;
+    }
+
+    private boolean isDuplicateSessionStartConflict(DataIntegrityViolationException exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException constraintViolation
+                    && "uq_queue_sessions_queue_start_at".equals(
+                            constraintViolation.getConstraintName()
+                    )) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private QueueSession saveTransition(

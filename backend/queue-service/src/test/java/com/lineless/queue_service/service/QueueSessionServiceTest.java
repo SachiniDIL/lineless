@@ -100,8 +100,8 @@ class QueueSessionServiceTest {
         Queue queue = createQueue(ownerId);
         when(queueRepository.findByIdForUpdate(queue.getId()))
                 .thenReturn(Optional.of(queue));
-        when(queueSessionRepository.findByQueueIdAndSessionDate(
-                queue.getId(), SESSION_DATE
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(
+                queue.getId(), SESSION_DATE.atTime(9, 0).atZone(BUSINESS_ZONE).toInstant()
         )).thenReturn(Optional.empty());
 
         QueueSession opened = openAsBusinessAdmin(
@@ -122,25 +122,21 @@ class QueueSessionServiceTest {
     }
 
     @Test
-    void shouldReturnExistingOpenSessionWithoutDuplicateAuditOrEvent() {
+    void shouldRejectDuplicateScheduledStartTimeWithoutDuplicateAuditOrEvent() {
         UUID ownerId = UUID.randomUUID();
         Queue queue = createQueue(ownerId);
         queue.setActive(false);
         QueueSession existing = createSession(queue, QueueSessionStatus.OPEN);
         when(queueRepository.findByIdForUpdate(queue.getId()))
                 .thenReturn(Optional.of(queue));
-        when(queueSessionRepository.findByQueueIdAndSessionDate(
-                queue.getId(), SESSION_DATE
+        Instant scheduledStartAt = SESSION_DATE.atStartOfDay(BUSINESS_ZONE).toInstant();
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(
+                queue.getId(), scheduledStartAt
         )).thenReturn(Optional.of(existing));
 
-        QueueSession result = openAsBusinessAdmin(
-                queue.getId(),
-                ownerId,
-                SESSION_DATE,
-                SESSION_DATE.atStartOfDay(BUSINESS_ZONE).toInstant()
-        );
-
-        assertThat(result).isSameAs(existing);
+        assertThatThrownBy(() -> openAsBusinessAdmin(
+                queue.getId(), ownerId, SESSION_DATE, scheduledStartAt
+        )).isInstanceOf(QueueValidationException.class).hasMessageContaining("scheduled start time");
         verifyNoInteractions(sessionOperationRepository, outboxEventRepository);
     }
 
@@ -168,8 +164,8 @@ class QueueSessionServiceTest {
         QueueSession paused = createSession(queue, QueueSessionStatus.PAUSED);
         when(queueRepository.findByIdForUpdate(queue.getId()))
                 .thenReturn(Optional.of(queue));
-        when(queueSessionRepository.findByQueueIdAndSessionDate(
-                queue.getId(), SESSION_DATE
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(
+                queue.getId(), SESSION_DATE.atStartOfDay(BUSINESS_ZONE).toInstant()
         )).thenReturn(Optional.of(paused));
 
         assertThatThrownBy(() -> openAsBusinessAdmin(
@@ -179,6 +175,62 @@ class QueueSessionServiceTest {
                 .hasMessageContaining("already exists");
 
         verify(queueSessionRepository, never()).saveAndFlush(any(QueueSession.class));
+    }
+
+    @Test
+    void shouldCreateDistinctSessionsAtDifferentTimesOnSameDate() {
+        UUID ownerId = UUID.randomUUID();
+        Queue queue = createQueue(ownerId);
+        when(queueRepository.findByIdForUpdate(queue.getId())).thenReturn(Optional.of(queue));
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(any(), any()))
+                .thenReturn(Optional.empty());
+
+        QueueSession morning = openAsBusinessAdmin(queue.getId(), ownerId, SESSION_DATE,
+                SESSION_DATE.atTime(10, 0).atZone(BUSINESS_ZONE).toInstant());
+        QueueSession evening = openAsBusinessAdmin(queue.getId(), ownerId, SESSION_DATE,
+                SESSION_DATE.atTime(18, 0).atZone(BUSINESS_ZONE).toInstant());
+
+        assertThat(morning.getId()).isNotEqualTo(evening.getId());
+        assertThat(morning.getSessionDate()).isEqualTo(evening.getSessionDate());
+        assertThat(evening.getScheduledStartAt()).isAfter(morning.getScheduledStartAt());
+        verify(queueSessionRepository, times(2)).saveAndFlush(any(QueueSession.class));
+    }
+
+    @Test
+    void shouldAllowOverlappingSessionsOnSameDate() {
+        UUID ownerId = UUID.randomUUID();
+        Queue queue = createQueue(ownerId);
+        when(queueRepository.findByIdForUpdate(queue.getId())).thenReturn(Optional.of(queue));
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(any(), any()))
+                .thenReturn(Optional.empty());
+
+        QueueSession first = openAsBusinessAdmin(queue.getId(), ownerId, SESSION_DATE,
+                SESSION_DATE.atTime(10, 0).atZone(BUSINESS_ZONE).toInstant());
+        QueueSession overlapping = openAsBusinessAdmin(queue.getId(), ownerId, SESSION_DATE,
+                SESSION_DATE.atTime(10, 30).atZone(BUSINESS_ZONE).toInstant());
+
+        assertThat(overlapping.getId()).isNotEqualTo(first.getId());
+    }
+
+    @Test
+    void shouldAllowDifferentStartAfterEarlierSessionClosedOrCancelled() {
+        UUID ownerId = UUID.randomUUID();
+        Queue queue = createQueue(ownerId);
+        when(queueRepository.findByIdForUpdate(queue.getId())).thenReturn(Optional.of(queue));
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(any(), any()))
+                .thenReturn(Optional.empty());
+
+        QueueSession closedSession = openAsBusinessAdmin(queue.getId(), ownerId, SESSION_DATE,
+                SESSION_DATE.atTime(10, 0).atZone(BUSINESS_ZONE).toInstant());
+        closedSession.setStatus(QueueSessionStatus.CLOSED);
+        QueueSession laterSession = openAsBusinessAdmin(queue.getId(), ownerId, SESSION_DATE,
+                SESSION_DATE.atTime(18, 0).atZone(BUSINESS_ZONE).toInstant());
+        QueueSession cancelledSession = openAsBusinessAdmin(queue.getId(), ownerId, SESSION_DATE,
+                SESSION_DATE.atTime(20, 0).atZone(BUSINESS_ZONE).toInstant());
+        cancelledSession.setStatus(QueueSessionStatus.CANCELLED);
+
+        assertThat(laterSession.getId()).isNotEqualTo(closedSession.getId());
+        assertThat(cancelledSession.getId()).isNotEqualTo(laterSession.getId());
     }
 
     @Test
@@ -202,7 +254,8 @@ class QueueSessionServiceTest {
         LocalDate pastDate = SESSION_DATE.minusDays(1);
         when(queueRepository.findByIdForUpdate(queue.getId()))
                 .thenReturn(Optional.of(queue));
-        when(queueSessionRepository.findByQueueIdAndSessionDate(queue.getId(), pastDate))
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(
+                queue.getId(), pastDate.atTime(9, 0).atZone(BUSINESS_ZONE).toInstant()))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> openAsBusinessAdmin(
@@ -223,7 +276,8 @@ class QueueSessionServiceTest {
         LocalDate futureDate = SESSION_DATE.plusDays(1);
         when(queueRepository.findByIdForUpdate(queue.getId()))
                 .thenReturn(Optional.of(queue));
-        when(queueSessionRepository.findByQueueIdAndSessionDate(queue.getId(), futureDate))
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(
+                queue.getId(), futureDate.atTime(9, 0).atZone(BUSINESS_ZONE).toInstant()))
                 .thenReturn(Optional.empty());
 
         QueueSession opened = openAsBusinessAdmin(
@@ -494,7 +548,8 @@ class QueueSessionServiceTest {
         UUID adminId = UUID.randomUUID();
         Queue queue = createQueue(creatorId);
         when(queueRepository.findByIdForUpdate(queue.getId())).thenReturn(Optional.of(queue));
-        when(queueSessionRepository.findByQueueIdAndSessionDate(queue.getId(), SESSION_DATE))
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(
+                queue.getId(), SESSION_DATE.atTime(9, 0).atZone(BUSINESS_ZONE).toInstant()))
                 .thenReturn(Optional.empty());
 
         QueueSession opened = queueSessionService.openSession(
@@ -524,7 +579,8 @@ class QueueSessionServiceTest {
         UUID queueAdminId = UUID.randomUUID();
         Queue queue = createQueue(creatorId);
         when(queueRepository.findByIdForUpdate(queue.getId())).thenReturn(Optional.of(queue));
-        when(queueSessionRepository.findByQueueIdAndSessionDate(queue.getId(), SESSION_DATE))
+        when(queueSessionRepository.findByQueueIdAndScheduledStartAt(
+                queue.getId(), SESSION_DATE.atTime(9, 0).atZone(BUSINESS_ZONE).toInstant()))
                 .thenReturn(Optional.empty());
 
         QueueSession opened = queueSessionService.openSession(

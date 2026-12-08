@@ -26,8 +26,8 @@ import java.util.UUID;
         name = "queue_sessions",
         uniqueConstraints = {
                 @UniqueConstraint(
-                        name = "uq_queue_sessions_queue_date",
-                        columnNames = {"queue_id", "session_date"}
+                        name = "uq_queue_sessions_queue_start_at",
+                        columnNames = {"queue_id", "scheduled_start_at"}
                 )
         }
 )
