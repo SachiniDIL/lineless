@@ -255,6 +255,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_started
+      kafka-topic-init:
+        condition: service_completed_successfully
 
     networks:
       - lineless-network

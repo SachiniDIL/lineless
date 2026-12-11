@@ -174,9 +174,10 @@ partition and retain their order. Delivery is at least once: an event can be
 published again if Kafka acknowledges it but Queue Service cannot persist the
 published marker in PostgreSQL. Consumers must deduplicate using `eventId`.
 
-Production Kafka should provision `queue-events` explicitly with a partition
-count, replication factor, minimum in-sync replica policy, and retention suited
-to the production cluster and consumer recovery requirements. Production broker
+Production deployment must provision `queue-events` before starting Queue
+Service, with partition count, replication factor, and retention suited to the
+production cluster and consumer recovery requirements. The local topic
+initializer is not the production provisioning mechanism. Production broker
 security and endpoints must be supplied by the deployment environment; the
 local single-broker settings should not be copied as production durability
 settings.

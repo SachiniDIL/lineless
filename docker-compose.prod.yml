@@ -95,6 +95,12 @@ services:
 
     restart: unless-stopped
 
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+
     environment:
       SPRING_PROFILES_ACTIVE: prod
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
