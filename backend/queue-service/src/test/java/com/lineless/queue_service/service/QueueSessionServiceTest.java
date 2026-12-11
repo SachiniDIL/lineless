@@ -468,7 +468,7 @@ class QueueSessionServiceTest {
                             .allSatisfy(operation -> assertThat(
                                     operation.getDetails()
                                             .get("cancellationReason")
-                                            .asText()
+                                            .asString()
                             )
                                     .isEqualTo("Unexpected closure"));
                     return true;
@@ -528,6 +528,11 @@ class QueueSessionServiceTest {
         QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                unauthorizedUserId,
+                queue.getBusiness().getId(),
+                queue.getId()
+        )).thenReturn(false);
         when(businessAdminAssignmentRepository.existsActiveAssignment(
                 unauthorizedUserId,
                 queue.getBusiness().getId()
@@ -578,6 +583,9 @@ class QueueSessionServiceTest {
         UUID creatorId = UUID.randomUUID();
         UUID queueAdminId = UUID.randomUUID();
         Queue queue = createQueue(creatorId);
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, queue.getBusiness().getId()
+        )).thenReturn(false);
         when(queueRepository.findByIdForUpdate(queue.getId())).thenReturn(Optional.of(queue));
         when(queueSessionRepository.findByQueueIdAndScheduledStartAt(
                 queue.getId(), SESSION_DATE.atTime(9, 0).atZone(BUSINESS_ZONE).toInstant()))
@@ -612,6 +620,9 @@ class QueueSessionServiceTest {
         QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, queue.getBusiness().getId()
+        )).thenReturn(false);
         when(queueAdminAssignmentRepository.existsActiveAssignment(
                 queueAdminId,
                 queue.getBusiness().getId(),
@@ -634,6 +645,9 @@ class QueueSessionServiceTest {
         QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, queue.getBusiness().getId()
+        )).thenReturn(false);
         when(queueAdminAssignmentRepository.existsActiveAssignment(
                 queueAdminId,
                 queue.getBusiness().getId(),
@@ -657,6 +671,9 @@ class QueueSessionServiceTest {
         QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, queue.getBusiness().getId()
+        )).thenReturn(false);
         when(queueAdminAssignmentRepository.existsActiveAssignment(
                 queueAdminId,
                 queue.getBusiness().getId(),
@@ -676,6 +693,9 @@ class QueueSessionServiceTest {
         QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                queueAdminId, queue.getBusiness().getId()
+        )).thenReturn(false);
         when(queueAdminAssignmentRepository.existsActiveAssignment(
                 queueAdminId,
                 queue.getBusiness().getId(),
@@ -695,6 +715,11 @@ class QueueSessionServiceTest {
         QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                creatorId,
+                queue.getBusiness().getId(),
+                queue.getId()
+        )).thenReturn(false);
         when(businessAdminAssignmentRepository.existsActiveAssignment(
                 creatorId,
                 queue.getBusiness().getId()
@@ -717,12 +742,23 @@ class QueueSessionServiceTest {
         QueueSession session = createSession(queue, QueueSessionStatus.OPEN);
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                platformAdminId, queue.getBusiness().getId()
+        )).thenReturn(false);
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                platformAdminId, queue.getBusiness().getId(), queue.getId()
+        )).thenReturn(false);
 
         assertThatThrownBy(() -> queueSessionService.pauseSession(
                 session.getId(), platformAdminId, authorities("ROLE_ADMIN")
         )).isInstanceOf(QueueAccessDeniedException.class);
-        verifyNoInteractions(businessAdminAssignmentRepository, queueAdminAssignmentRepository,
-                sessionOperationRepository, outboxEventRepository);
+        verify(businessAdminAssignmentRepository).existsActiveAssignment(
+                platformAdminId, queue.getBusiness().getId()
+        );
+        verify(queueAdminAssignmentRepository).existsActiveAssignment(
+                platformAdminId, queue.getBusiness().getId(), queue.getId()
+        );
+        verifyNoInteractions(sessionOperationRepository, outboxEventRepository);
     }
 
     @Test
@@ -779,7 +815,7 @@ class QueueSessionServiceTest {
                 .containsExactly(3L, 5L, 0L, 0L);
         assertThat(result).extracting(QueueSessionDiscoveryResponse::availablePlaces)
                 .containsExactly(7, 0, 50, 50);
-        assertThat(result.get(0).queueId()).isEqualTo(queue.getId());
+        assertThat(result.getFirst().queueId()).isEqualTo(queue.getId());
         verify(queueEntryRepository).findOccupiedPlacesBySessionIdsAndStatusIn(
                 sessions.stream().map(QueueSession::getId).toList(),
                 List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)

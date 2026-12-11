@@ -456,9 +456,9 @@ class QueueEntryServiceTest {
     void shouldAllowCallingExactlyAtScheduledStartTime() {
         QueueSession session = createSession(10, 1);
         session.setScheduledStartAt(CALL_TIME);
-        stubCallNext(session, Optional.of(createQueueEntry(
+        stubCallNext(session, createQueueEntry(
                 session, 1, QueueEntryStatus.WAITING
-        )));
+        ));
 
         QueueEntry result = callNext(
                 session.getId(), UUID.randomUUID()
@@ -481,9 +481,9 @@ class QueueEntryServiceTest {
         );
         QueueSession session = createSession(10, 1);
         session.setScheduledStartAt(CALL_TIME);
-        stubCallNext(session, Optional.of(createQueueEntry(
+        stubCallNext(session, createQueueEntry(
                 session, 1, QueueEntryStatus.WAITING
-        )));
+        ));
 
         QueueEntry result = callNext(
                 session.getId(), UUID.randomUUID()
@@ -1229,6 +1229,9 @@ class QueueEntryServiceTest {
         UUID userId = UUID.randomUUID();
         QueueSession session = createSession(10, 1);
         QueueEntry entry = prepareAdministratorOperation(operation, session);
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                userId, session.getQueue().getBusiness().getId()
+        )).thenReturn(false);
 
         assertThat(performAdministratorOperation(
                 operation, session, entry, userId, authorities("ROLE_QUEUE_ADMIN")
@@ -1249,6 +1252,9 @@ class QueueEntryServiceTest {
         UUID userId = UUID.randomUUID();
         QueueSession session = createSession(10, 1);
         QueueEntry entry = prepareAdministratorOperation(operation, session);
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                userId, session.getQueue().getBusiness().getId()
+        )).thenReturn(false);
         when(queueAdminAssignmentRepository.existsActiveAssignment(
                 userId,
                 session.getQueue().getBusiness().getId(),
@@ -1275,6 +1281,9 @@ class QueueEntryServiceTest {
         lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(
                 otherAdminId, businessId, queueId
         )).thenReturn(true);
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                userId, businessId
+        )).thenReturn(false);
         when(queueAdminAssignmentRepository.existsActiveAssignment(
                 userId, businessId, queueId
         )).thenReturn(false);
@@ -1303,6 +1312,9 @@ class QueueEntryServiceTest {
         lenient().when(queueAdminAssignmentRepository.existsActiveAssignment(
                 userId, otherBusinessId, otherQueueId
         )).thenReturn(true);
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                userId, session.getQueue().getBusiness().getId()
+        )).thenReturn(false);
         when(queueAdminAssignmentRepository.existsActiveAssignment(
                 userId,
                 session.getQueue().getBusiness().getId(),
@@ -1343,6 +1355,11 @@ class QueueEntryServiceTest {
                 creatorId,
                 session.getQueue().getBusiness().getId()
         )).thenReturn(false);
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                creatorId,
+                session.getQueue().getBusiness().getId(),
+                session.getQueue().getId()
+        )).thenReturn(false);
 
         assertThatThrownBy(() -> performAdministratorOperation(
                 operation, session, entry, creatorId, authorities("ROLE_BUSINESS_ADMIN")
@@ -1358,13 +1375,25 @@ class QueueEntryServiceTest {
         UUID userId = UUID.randomUUID();
         QueueSession session = createSession(10, 1);
         QueueEntry entry = prepareAdministratorOperation(operation, session);
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                userId, session.getQueue().getBusiness().getId()
+        )).thenReturn(false);
+        when(queueAdminAssignmentRepository.existsActiveAssignment(
+                userId,
+                session.getQueue().getBusiness().getId(),
+                session.getQueue().getId()
+        )).thenReturn(false);
 
         assertThatThrownBy(() -> performAdministratorOperation(
                 operation, session, entry, userId, authorities("ROLE_ADMIN")
         )).isInstanceOf(QueueAccessDeniedException.class);
-        verifyNoInteractions(
-                businessAdminAssignmentRepository,
-                queueAdminAssignmentRepository
+        verify(businessAdminAssignmentRepository).existsActiveAssignment(
+                userId, session.getQueue().getBusiness().getId()
+        );
+        verify(queueAdminAssignmentRepository).existsActiveAssignment(
+                userId,
+                session.getQueue().getBusiness().getId(),
+                session.getQueue().getId()
         );
         verifyNoAdminOperationWrites();
     }
@@ -1669,7 +1698,6 @@ class QueueEntryServiceTest {
     void shouldReturnAggregateSessionSummaryWhenBusinessPublicFlagIsFalse() {
         QueueSession session = createSession(10, 4);
         session.getQueue().getBusiness().setPublic(false);
-        UUID ownerId = session.getQueue().getBusiness().getCreatedByUserId();
         when(queueSessionRepository.findById(session.getId())).thenReturn(Optional.of(session));
         when(queueEntryRepository.countBySessionIdAndStatusIn(session.getId(), ACTIVE_STATUSES))
                 .thenReturn(2L);
@@ -1950,6 +1978,9 @@ class QueueEntryServiceTest {
         UUID userId = UUID.randomUUID();
         QueueSession session = createSession(10, 1);
         QueueEntry entry = prepareAdministratorOperation(operation, session);
+        when(businessAdminAssignmentRepository.existsActiveAssignment(
+                userId, session.getQueue().getBusiness().getId()
+        )).thenReturn(false);
         when(queueAdminAssignmentRepository.existsActiveAssignment(
                 userId,
                 session.getQueue().getBusiness().getId(),
@@ -2023,7 +2054,7 @@ class QueueEntryServiceTest {
         )).thenReturn(activeCount);
     }
 
-    private void stubCallNext(QueueSession session, Optional<QueueEntry> waitingEntry) {
+    private void stubCallNext(QueueSession session, QueueEntry waitingEntry) {
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
         when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
@@ -2031,7 +2062,7 @@ class QueueEntryServiceTest {
         )).thenReturn(Optional.empty());
         when(queueEntryRepository.findFirstBySessionIdAndStatusOrderByTicketNumberAsc(
                 session.getId(), QueueEntryStatus.WAITING
-        )).thenReturn(waitingEntry);
+        )).thenReturn(Optional.of(waitingEntry));
     }
 
     private void stubCustomerHasNoActiveEntry(QueueSession session, UUID customerUserId) {

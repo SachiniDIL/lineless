@@ -41,6 +41,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -201,9 +202,10 @@ class AdministratorAssignmentServiceTest extends AbstractRepositoryTest {
         )).isInstanceOf(QueueAccessDeniedException.class);
 
         authenticate(businessAdminId, ROLE_ADMIN);
-        assertThatThrownBy(() -> assignmentService.grantQueueAdminBusiness(
+        QueueAdminBusinessAssignment adminRoleGrant = assignmentService.grantQueueAdminBusiness(
                 business.getId(), UUID.randomUUID()
-        )).isInstanceOf(BusinessAccessDeniedException.class);
+        );
+        assertThat(adminRoleGrant.getBusinessId()).isEqualTo(business.getId());
     }
 
     @Test
@@ -384,8 +386,7 @@ class AdministratorAssignmentServiceTest extends AbstractRepositoryTest {
         UUID platformAdminId = UUID.randomUUID();
         UUID targetUserId = UUID.randomUUID();
         CountDownLatch start = new CountDownLatch(1);
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        try {
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             List<Future<Boolean>> attempts = new ArrayList<>();
             for (int index = 0; index < 2; index++) {
                 attempts.add(executor.submit(() -> {
@@ -410,9 +411,9 @@ class AdministratorAssignmentServiceTest extends AbstractRepositoryTest {
             assertThat(businessAdminAssignmentRepository.findByBusinessIdAndRevokedAtIsNull(
                     business.getId()
             )).hasSize(1);
+            executor.shutdown();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         } finally {
-            executor.shutdownNow();
-            executor.awaitTermination(10, TimeUnit.SECONDS);
             jdbcTemplate.update(
                     "DELETE FROM business_admin_assignments WHERE business_id = ?",
                     business.getId()
@@ -435,17 +436,15 @@ class AdministratorAssignmentServiceTest extends AbstractRepositoryTest {
                 business, queueAdminId, actorId
         );
 
-        ExecutorService executor = Executors.newSingleThreadExecutor();
         AtomicInteger childBackendPid = new AtomicInteger();
-        Future<QueueAdminAssignment> childGrant = null;
-        try {
-            childGrant = executor.submit(() -> {
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            Future<QueueAdminAssignment> childGrant = executor.submit(() -> {
                 authenticate(actorId, ROLE_BUSINESS_ADMIN);
                 TransactionTemplate workerTransaction = new TransactionTemplate(transactionManager);
                 return workerTransaction.execute(status -> {
-                    childBackendPid.set(jdbcTemplate.queryForObject(
+                    childBackendPid.set(Objects.requireNonNull(jdbcTemplate.queryForObject(
                             "SELECT pg_backend_pid()", Integer.class
-                    ));
+                    ), "PostgreSQL backend PID"));
                     return assignmentService.grantQueueAdminQueue(
                             business.getId(), queue.getId(), queueAdminId
                     );
@@ -462,8 +461,7 @@ class AdministratorAssignmentServiceTest extends AbstractRepositoryTest {
                 assertThat(awaitLockWait(childBackendPid, Duration.ofSeconds(10))).isTrue();
             });
 
-            Future<QueueAdminAssignment> attemptedGrant = childGrant;
-            assertThatThrownBy(() -> attemptedGrant.get(10, TimeUnit.SECONDS))
+            assertThatThrownBy(() -> childGrant.get(10, TimeUnit.SECONDS))
                     .isInstanceOf(ExecutionException.class)
                     .hasCauseInstanceOf(QueueValidationException.class);
             assertThat(queueAdminBusinessAssignmentRepository.findById(parent.getId()))
@@ -471,12 +469,9 @@ class AdministratorAssignmentServiceTest extends AbstractRepositoryTest {
             assertThat(queueAdminAssignmentRepository.findAllAssignmentsByParentAssignmentId(
                     parent.getId()
             )).isEmpty();
+            executor.shutdown();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         } finally {
-            if (childGrant != null && !childGrant.isDone()) {
-                childGrant.cancel(true);
-            }
-            executor.shutdownNow();
-            executor.awaitTermination(10, TimeUnit.SECONDS);
             jdbcTemplate.update(
                     "DELETE FROM queue_admin_assignments WHERE queue_admin_business_assignment_id = ?",
                     parent.getId()
