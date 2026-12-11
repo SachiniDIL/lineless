@@ -158,28 +158,6 @@ class AdministratorAuthorizationServiceTest {
     }
 
     @Test
-    void shouldRequireQueueAdminRole() {
-        assertDoesNotThrow(() ->
-                authorizationService.requireQueueAdminRole(authorities("ROLE_QUEUE_ADMIN")));
-        assertThatThrownBy(() ->
-                authorizationService.requireQueueAdminRole(authorities("ROLE_BUSINESS_ADMIN")))
-                .isInstanceOf(BusinessAccessDeniedException.class);
-        assertThatThrownBy(() -> authorizationService.requireQueueAdminRole(null))
-                .isInstanceOf(BusinessAccessDeniedException.class);
-    }
-
-    @Test
-    void shouldRequireBusinessAdminRoleForRoleBasedCallers() {
-        assertDoesNotThrow(() ->
-                authorizationService.requireBusinessAdminRole(authorities("ROLE_BUSINESS_ADMIN")));
-        assertThatThrownBy(() ->
-                authorizationService.requireBusinessAdminRole(authorities("ROLE_USER")))
-                .isInstanceOf(BusinessAccessDeniedException.class);
-        assertThatThrownBy(() -> authorizationService.requireBusinessAdminRole(null))
-                .isInstanceOf(BusinessAccessDeniedException.class);
-    }
-
-    @Test
     void shouldDenyQueueAdminForUnassignedQueueOrBusiness() {
         when(businessAdminAssignmentRepository.existsActiveAssignment(USER_ID, OTHER_BUSINESS_ID))
                 .thenReturn(false);

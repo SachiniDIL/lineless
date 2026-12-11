@@ -18,8 +18,6 @@ import java.util.UUID;
 public class AdministratorAuthorizationService {
 
     private static final String ROLE_ADMIN = "ROLE_ADMIN";
-    private static final String ROLE_BUSINESS_ADMIN = "ROLE_BUSINESS_ADMIN";
-    private static final String ROLE_QUEUE_ADMIN = "ROLE_QUEUE_ADMIN";
 
     private final BusinessAdminAssignmentRepository businessAdminAssignmentRepository;
     private final QueueAdminAssignmentRepository queueAdminAssignmentRepository;
@@ -31,22 +29,6 @@ public class AdministratorAuthorizationService {
     ) {
         if (!businessAdminAssignmentRepository.existsActiveAssignment(userId, businessId)) {
             throw new BusinessAccessDeniedException(businessId);
-        }
-    }
-
-    public void requireBusinessAdminRole(
-            Collection<? extends GrantedAuthority> authorities
-    ) {
-        if (lacksAuthority(authorities, ROLE_BUSINESS_ADMIN)) {
-            throw new BusinessAccessDeniedException();
-        }
-    }
-
-    public void requireQueueAdminRole(
-            Collection<? extends GrantedAuthority> authorities
-    ) {
-        if (lacksAuthority(authorities, ROLE_QUEUE_ADMIN)) {
-            throw new BusinessAccessDeniedException();
         }
     }
 
