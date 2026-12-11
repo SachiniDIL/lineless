@@ -46,8 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AdministratorAssignmentControllerTest {
 
     private static final String ROLE_ADMIN = "ROLE_ADMIN";
-    private static final String ROLE_BUSINESS_ADMIN = "ROLE_BUSINESS_ADMIN";
-    private static final String ROLE_QUEUE_ADMIN = "ROLE_QUEUE_ADMIN";
+    private static final String ROLE_USER = "ROLE_USER";
 
     @Autowired
     private MockMvc mockMvc;
@@ -103,14 +102,14 @@ class AdministratorAssignmentControllerTest {
                 .thenReturn(List.of(assignment));
 
         mockMvc.perform(post("/api/v1/businesses/{businessId}/queue-admin-business-assignments", businessId)
-                        .with(jwtAs(actorId, ROLE_BUSINESS_ADMIN)).contentType(MediaType.APPLICATION_JSON)
+                        .with(jwtAs(actorId, ROLE_USER)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"adminUserId\":\"" + targetId + "\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.adminUserId").value(targetId.toString()));
         mockMvc.perform(get("/api/v1/businesses/{businessId}/queue-admin-business-assignments", businessId)
-                        .with(jwtAs(actorId, ROLE_BUSINESS_ADMIN)))
+                        .with(jwtAs(actorId, ROLE_USER)))
                 .andExpect(status().isOk());
         mockMvc.perform(delete("/api/v1/businesses/{businessId}/queue-admin-business-assignments/{id}",
-                        businessId, assignment.getId()).with(jwtAs(actorId, ROLE_BUSINESS_ADMIN)))
+                        businessId, assignment.getId()).with(jwtAs(actorId, ROLE_USER)))
                 .andExpect(status().isNoContent());
         verify(assignmentService).listQueueAdminBusinessAssignments(businessId, false);
     }
@@ -126,33 +125,35 @@ class AdministratorAssignmentControllerTest {
         when(assignmentService.listQueueAdminQueueAssignments(businessId, true)).thenReturn(List.of(assignment));
 
         mockMvc.perform(post("/api/v1/businesses/{businessId}/queues/{queueId}/queue-admin-assignments",
-                        businessId, queueId).with(jwtAs(actorId, ROLE_BUSINESS_ADMIN))
+                        businessId, queueId).with(jwtAs(actorId, ROLE_USER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"adminUserId\":\"" + targetId + "\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.queueId").value(queueId.toString()));
         mockMvc.perform(get("/api/v1/businesses/{businessId}/queue-admin-assignments", businessId)
-                        .param("includeRevoked", "true").with(jwtAs(actorId, ROLE_BUSINESS_ADMIN)))
+                        .param("includeRevoked", "true").with(jwtAs(actorId, ROLE_USER)))
                 .andExpect(status().isOk());
         mockMvc.perform(delete("/api/v1/businesses/{businessId}/queues/{queueId}/queue-admin-assignments/{id}",
-                        businessId, queueId, assignment.getId()).with(jwtAs(actorId, ROLE_BUSINESS_ADMIN)))
+                        businessId, queueId, assignment.getId()).with(jwtAs(actorId, ROLE_USER)))
                 .andExpect(status().isNoContent());
         verify(assignmentService).listQueueAdminQueueAssignments(businessId, true);
     }
 
     @Test
-    void securityRejectsWrongRolesAndAnonymousBeforeService() throws Exception {
+    void platformAssignmentRequiresAdminAndQueueAssignmentRequiresAuthenticationAndServiceScope()
+            throws Exception {
         UUID businessId = UUID.randomUUID();
         String businessAdminPath = "/api/v1/businesses/" + businessId + "/business-admin-assignments";
         String queueAdminPath = "/api/v1/businesses/" + businessId + "/queue-admin-business-assignments";
-        mockMvc.perform(get(businessAdminPath).with(jwtAs(UUID.randomUUID(), ROLE_BUSINESS_ADMIN)))
+        mockMvc.perform(get(businessAdminPath).with(jwtAs(UUID.randomUUID(), ROLE_USER)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get(queueAdminPath).with(jwtAs(UUID.randomUUID(), ROLE_ADMIN)))
+        UUID unassignedUser = UUID.randomUUID();
+        when(assignmentService.listQueueAdminBusinessAssignments(businessId, false))
+                .thenThrow(new BusinessAccessDeniedException(businessId));
+        mockMvc.perform(get(queueAdminPath).with(jwtAs(unassignedUser, ROLE_USER)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get(queueAdminPath).with(jwtAs(UUID.randomUUID(), ROLE_QUEUE_ADMIN)))
-                .andExpect(status().isForbidden());
+        verify(assignmentService).listQueueAdminBusinessAssignments(businessId, false);
         mockMvc.perform(get(businessAdminPath)).andExpect(status().isUnauthorized());
         mockMvc.perform(get(queueAdminPath)).andExpect(status().isUnauthorized());
-        verifyNoInteractions(assignmentService);
     }
 
     @Test
@@ -191,7 +192,7 @@ class AdministratorAssignmentControllerTest {
         when(assignmentService.listQueueAdminBusinessAssignments(businessId, false))
                 .thenThrow(new BusinessAccessDeniedException(businessId));
         mockMvc.perform(get("/api/v1/businesses/{businessId}/queue-admin-business-assignments", businessId)
-                        .with(jwtAs(UUID.randomUUID(), ROLE_BUSINESS_ADMIN)))
+                        .with(jwtAs(UUID.randomUUID(), ROLE_USER)))
                 .andExpect(status().isForbidden());
     }
 

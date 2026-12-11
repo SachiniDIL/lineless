@@ -57,7 +57,7 @@ class QueueControllerTest {
     void shouldCreateQueueUsingAuthenticatedUserIdAndAuthorities() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
-        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         Queue queue = createQueue(businessId, "Main Queue", true);
         when(queueService.createQueue(
                 eq(businessId), eq(userId), eq(List.of(businessAdmin)),
@@ -90,7 +90,7 @@ class QueueControllerTest {
     void shouldReturnForbiddenWhenCreateQueueIsUnauthorized() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
-        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         when(queueService.createQueue(
                 eq(businessId), eq(userId), eq(List.of(businessAdmin)),
                 eq("Main Queue"), isNull(), isNull(),
@@ -116,7 +116,7 @@ class QueueControllerTest {
     void shouldRejectInvalidCreateRequestBeforeCallingService() throws Exception {
         mockMvc.perform(post("/api/v1/businesses/{businessId}/queues", UUID.randomUUID())
                         .with(jwt().jwt(token -> token.subject(UUID.randomUUID().toString()))
-                                .authorities(new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN")))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\" \",\"maxCapacity\":0}"))
                 .andExpect(status().isBadRequest());
@@ -173,7 +173,7 @@ class QueueControllerTest {
     void shouldListActiveQueuesUsingAuthenticatedUserId() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
-        SimpleGrantedAuthority queueAdmin = new SimpleGrantedAuthority("ROLE_QUEUE_ADMIN");
+        SimpleGrantedAuthority queueAdmin = new SimpleGrantedAuthority("ROLE_USER");
         Queue queue = createQueue(businessId, "Active Queue", true);
         when(queueService.getActiveQueuesByBusiness(
                 businessId, userId, List.of(queueAdmin)
@@ -214,7 +214,7 @@ class QueueControllerTest {
     void shouldUpdateQueueUsingAuthenticatedUserIdAndAuthorities() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         Queue queue = createQueue(UUID.randomUUID(), "Updated Queue", false);
         queue.setId(queueId);
         when(queueService.updateQueue(
@@ -245,7 +245,7 @@ class QueueControllerTest {
     void shouldReturnForbiddenWhenUpdateQueueIsUnauthorized() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        SimpleGrantedAuthority queueAdmin = new SimpleGrantedAuthority("ROLE_QUEUE_ADMIN");
+        SimpleGrantedAuthority queueAdmin = new SimpleGrantedAuthority("ROLE_USER");
         when(queueService.updateQueue(
                 eq(queueId), eq(userId), eq(List.of(queueAdmin)),
                 eq("Updated Queue"), isNull(), isNull(),
@@ -272,7 +272,7 @@ class QueueControllerTest {
     void shouldActivateAndDeactivateQueueWithNoContentResponses() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        SimpleGrantedAuthority queueAdmin = new SimpleGrantedAuthority("ROLE_QUEUE_ADMIN");
+        SimpleGrantedAuthority queueAdmin = new SimpleGrantedAuthority("ROLE_USER");
 
         mockMvc.perform(post("/api/v1/queues/{queueId}/activate", queueId)
                         .with(jwt().jwt(token -> token.subject(userId.toString()))
@@ -312,7 +312,7 @@ class QueueControllerTest {
             throws Exception {
         UUID userId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
 
         mockMvc.perform(delete("/api/v1/queues/{queueId}", queueId)
                         .with(jwt().jwt(token -> token.subject(userId.toString()))
@@ -326,7 +326,7 @@ class QueueControllerTest {
     void shouldReturnForbiddenWhenDeleteQueueIsUnauthorized() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         doThrow(new QueueAccessDeniedException(queueId))
                 .when(queueService)
                 .deleteQueue(queueId, userId, List.of(businessAdmin));

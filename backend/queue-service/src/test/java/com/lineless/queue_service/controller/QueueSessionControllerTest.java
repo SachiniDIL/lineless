@@ -67,8 +67,7 @@ class QueueSessionControllerTest {
     void shouldOpenSessionAndReturnCreatedResponse() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID queueId = UUID.randomUUID();
-        SimpleGrantedAuthority businessAdmin =
-                new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         QueueSession session = createSession(queueId);
         when(queueSessionService.openSession(
                 eq(queueId), eq(userId), eq(List.of(businessAdmin)),
@@ -114,8 +113,7 @@ class QueueSessionControllerTest {
     @Test
     void shouldPauseResumeAndCloseSessionUsingAuthenticatedUserId() throws Exception {
         UUID userId = UUID.randomUUID();
-        SimpleGrantedAuthority businessAdmin =
-                new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         QueueSession session = createSession(UUID.randomUUID());
         UUID sessionId = session.getId();
         when(queueSessionService.pauseSession(sessionId, userId, List.of(businessAdmin)))
@@ -147,8 +145,7 @@ class QueueSessionControllerTest {
     @Test
     void shouldCancelSessionUsingAuthenticatedUserIdAndReason() throws Exception {
         UUID userId = UUID.randomUUID();
-        SimpleGrantedAuthority businessAdmin =
-                new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         QueueSession session = createSession(UUID.randomUUID());
         session.setCancellationReason("Service unavailable");
         when(queueSessionService.cancelSession(
@@ -302,28 +299,6 @@ class QueueSessionControllerTest {
     }
 
     @Test
-    void shouldRejectBusinessAdminWithoutUserRoleFromOwnEntries() throws Exception {
-        UUID sessionId = UUID.randomUUID();
-
-        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN"))))
-                .andExpect(status().isForbidden());
-
-        verifyNoInteractions(queueEntryService);
-    }
-
-    @Test
-    void shouldRejectQueueAdminWithoutUserRoleFromOwnEntries() throws Exception {
-        UUID sessionId = UUID.randomUUID();
-
-        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_QUEUE_ADMIN"))))
-                .andExpect(status().isForbidden());
-
-        verifyNoInteractions(queueEntryService);
-    }
-
-    @Test
     void shouldAllowUserCombinedWithPlatformAdminToRetrieveOwnEntries() throws Exception {
         UUID sessionId = UUID.randomUUID();
         when(queueEntryService.getMyQueueEntries(sessionId)).thenReturn(List.of());
@@ -332,34 +307,6 @@ class QueueSessionControllerTest {
                         .with(jwt().authorities(
                                 new SimpleGrantedAuthority("ROLE_USER"),
                                 new SimpleGrantedAuthority("ROLE_ADMIN"))))
-                .andExpect(status().isOk());
-
-        verify(queueEntryService).getMyQueueEntries(sessionId);
-    }
-
-    @Test
-    void shouldAllowUserCombinedWithBusinessAdminToRetrieveOwnEntries() throws Exception {
-        UUID sessionId = UUID.randomUUID();
-        when(queueEntryService.getMyQueueEntries(sessionId)).thenReturn(List.of());
-
-        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
-                        .with(jwt().authorities(
-                                new SimpleGrantedAuthority("ROLE_USER"),
-                                new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN"))))
-                .andExpect(status().isOk());
-
-        verify(queueEntryService).getMyQueueEntries(sessionId);
-    }
-
-    @Test
-    void shouldAllowUserCombinedWithQueueAdminToRetrieveOwnEntries() throws Exception {
-        UUID sessionId = UUID.randomUUID();
-        when(queueEntryService.getMyQueueEntries(sessionId)).thenReturn(List.of());
-
-        mockMvc.perform(get("/api/v1/sessions/{sessionId}/entries/mine", sessionId)
-                        .with(jwt().authorities(
-                                new SimpleGrantedAuthority("ROLE_USER"),
-                                new SimpleGrantedAuthority("ROLE_QUEUE_ADMIN"))))
                 .andExpect(status().isOk());
 
         verify(queueEntryService).getMyQueueEntries(sessionId);

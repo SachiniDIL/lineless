@@ -130,7 +130,7 @@ class BusinessControllerTest {
     void shouldListMyBusinessesUsingAuthenticatedOwnerId() throws Exception {
         UUID ownerId = UUID.randomUUID();
         Business business = createBusiness(ownerId, "My Cafe", false);
-        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         when(businessService.getBusinessesByOwner(ownerId, List.of(businessAdmin)))
                 .thenReturn(List.of(business));
 
@@ -148,7 +148,7 @@ class BusinessControllerTest {
     void shouldReturnForbiddenWhenAuthenticatedUserHasNoActiveBusinessAdminAssignment()
             throws Exception {
         UUID userId = UUID.randomUUID();
-        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         when(businessService.getBusinessesByOwner(userId, List.of(businessAdmin)))
                 .thenThrow(new BusinessAccessDeniedException());
 
@@ -191,7 +191,7 @@ class BusinessControllerTest {
         UUID ownerId = UUID.randomUUID();
         UUID businessId = UUID.randomUUID();
         Business business = createBusiness(ownerId, "Updated Cafe", true);
-        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN");
+        SimpleGrantedAuthority businessAdmin = new SimpleGrantedAuthority("ROLE_USER");
         when(businessService.updateBusiness(
                 eq(businessId), eq(ownerId), eq(List.of(businessAdmin)),
                 eq("Updated Cafe"), isNull(), isNull(),
@@ -231,7 +231,7 @@ class BusinessControllerTest {
     void shouldRejectBusinessAdminFromDeletingBusiness() throws Exception {
         mockMvc.perform(delete("/api/v1/businesses/{businessId}", UUID.randomUUID())
                         .with(jwt().jwt(token -> token.subject(UUID.randomUUID().toString()))
-                                .authorities(new SimpleGrantedAuthority("ROLE_BUSINESS_ADMIN"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(businessService);

@@ -99,7 +99,7 @@ class QueueEntryControllerTest {
         UUID sessionId = UUID.randomUUID();
         UUID entryId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
-        SimpleGrantedAuthority queueAdmin = new SimpleGrantedAuthority("ROLE_QUEUE_ADMIN");
+        SimpleGrantedAuthority queueAdmin = new SimpleGrantedAuthority("ROLE_USER");
         List<SimpleGrantedAuthority> authorities = List.of(queueAdmin);
         QueueEntry entry = createEntry();
         entry.setId(entryId);
