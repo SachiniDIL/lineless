@@ -13,6 +13,7 @@ import com.lineless.queue_service.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.GrantedAuthority;
@@ -417,17 +418,19 @@ class QueueSessionServiceTest {
         UUID ownerId = UUID.randomUUID();
         QueueSession session = createSession(createQueue(ownerId), QueueSessionStatus.OPEN);
         List<QueueEntry> entries = List.of(
-                createEntry(QueueEntryStatus.WAITING),
-                createEntry(QueueEntryStatus.CALLED),
+                createEntry(session, QueueEntryStatus.WAITING, 1),
+                createEntry(session, QueueEntryStatus.WAITING, 2),
+                createEntry(session, QueueEntryStatus.CALLED, 3),
                 createEntry(QueueEntryStatus.COMPLETED),
                 createEntry(QueueEntryStatus.SKIPPED),
-                createEntry(QueueEntryStatus.LEFT)
+                createEntry(QueueEntryStatus.LEFT),
+                createEntry(QueueEntryStatus.CANCELLED)
         );
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
         when(queueEntryRepository.findBySessionIdAndStatusIn(
                 session.getId(), List.of(QueueEntryStatus.WAITING, QueueEntryStatus.CALLED)
-        )).thenReturn(entries.subList(0, 2));
+        )).thenReturn(entries.subList(0, 3));
 
         QueueSession cancelled = cancelAsBusinessAdmin(
                 session.getId(), ownerId, "  Unexpected closure  "
@@ -441,22 +444,25 @@ class QueueSessionServiceTest {
                 .containsExactly(
                         QueueEntryStatus.CANCELLED,
                         QueueEntryStatus.CANCELLED,
+                        QueueEntryStatus.CANCELLED,
                         QueueEntryStatus.COMPLETED,
                         QueueEntryStatus.SKIPPED,
-                        QueueEntryStatus.LEFT
+                        QueueEntryStatus.LEFT,
+                        QueueEntryStatus.CANCELLED
                 );
-        verify(queueEntryRepository).saveAll(entries.subList(0, 2));
+        verify(queueEntryRepository).saveAll(entries.subList(0, 3));
         verify(queueOperationRepository).saveAll(
                 org.mockito.ArgumentMatchers.argThat(savedOperations -> {
                     List<QueueOperation> operations = java.util.stream.StreamSupport
                             .stream(savedOperations.spliterator(), false)
                             .toList();
-                    assertThat(operations).hasSize(2);
+                    assertThat(operations).hasSize(3);
                     assertThat(operations)
                             .extracting(operation -> operation.getQueueEntry().getId())
                             .containsExactlyInAnyOrder(
                                     entries.get(0).getId(),
-                                    entries.get(1).getId()
+                                    entries.get(1).getId(),
+                                    entries.get(2).getId()
                             );
                     assertThat(operations)
                             .extracting(QueueOperation::getOperationType)
@@ -475,7 +481,62 @@ class QueueSessionServiceTest {
                 })
         );
         verify(sessionOperationRepository).save(any(SessionOperation.class));
-        verify(outboxEventRepository).save(any(OutboxEvent.class));
+        verify(outboxEventRepository).saveAll(
+                org.mockito.ArgumentMatchers.argThat(savedEvents -> {
+                    List<OutboxEvent> events = java.util.stream.StreamSupport
+                            .stream(savedEvents.spliterator(), false)
+                            .toList();
+                    assertThat(events).hasSize(3);
+                    assertThat(events)
+                            .extracting(OutboxEvent::getEventType)
+                            .containsOnly("QUEUE_ENTRY_CANCELLED");
+                    assertThat(events)
+                            .extracting(OutboxEvent::getAggregateType)
+                            .containsOnly("QueueEntry");
+                    assertThat(events)
+                            .extracting(OutboxEvent::getAggregateId)
+                            .containsExactlyInAnyOrder(
+                                    entries.get(0).getId(),
+                                    entries.get(1).getId(),
+                                    entries.get(2).getId()
+                            );
+                    assertThat(events).allSatisfy(event -> {
+                        assertThat(event.getPayload().get("sessionId").asString())
+                                .isEqualTo(session.getId().toString());
+                        assertThat(event.getPayload().get("queueId").asString())
+                                .isEqualTo(session.getQueue().getId().toString());
+                        assertThat(event.getPayload().get("status").asString())
+                                .isEqualTo(QueueEntryStatus.CANCELLED.name());
+                        assertThat(event.getPayload().get("cancellationReason").asString())
+                                .isEqualTo("Unexpected closure");
+                    });
+                    for (int index = 0; index < 3; index++) {
+                        QueueEntry entry = entries.get(index);
+                        OutboxEvent event = events.stream()
+                                .filter(candidate -> candidate.getAggregateId().equals(entry.getId()))
+                                .findFirst()
+                                .orElseThrow();
+                        assertThat(event.getPayload().get("entryId").asString())
+                                .isEqualTo(entry.getId().toString());
+                        assertThat(event.getPayload().get("customerUserId").asString())
+                                .isEqualTo(entry.getCustomerUserId().toString());
+                        assertThat(event.getPayload().get("ticketNumber").asInt())
+                                .isEqualTo(entry.getTicketNumber());
+                        assertThat(event.getPayload().get("ticketCode").asString())
+                                .isEqualTo(entry.getTicketCode());
+                    }
+                    return true;
+                })
+        );
+        ArgumentCaptor<OutboxEvent> sessionEventCaptor =
+                ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(sessionEventCaptor.capture());
+        OutboxEvent sessionEvent = sessionEventCaptor.getValue();
+        assertThat(sessionEvent.getEventType()).isEqualTo("QUEUE_SESSION_CANCELLED");
+        assertThat(sessionEvent.getAggregateType()).isEqualTo("QueueSession");
+        assertThat(sessionEvent.getAggregateId()).isEqualTo(session.getId());
+        assertThat(sessionEvent.getPayload().get("cancellationReason").asString())
+                .isEqualTo("Unexpected closure");
     }
 
     @Test
@@ -499,8 +560,8 @@ class QueueSessionServiceTest {
         UUID ownerId = UUID.randomUUID();
         QueueSession session = createSession(createQueue(ownerId), QueueSessionStatus.OPEN);
         List<QueueEntry> activeEntries = List.of(
-                createEntry(QueueEntryStatus.WAITING),
-                createEntry(QueueEntryStatus.CALLED)
+                createEntry(session, QueueEntryStatus.WAITING, 1),
+                createEntry(session, QueueEntryStatus.CALLED, 2)
         );
         when(queueSessionRepository.findByIdForUpdate(session.getId()))
                 .thenReturn(Optional.of(session));
@@ -514,6 +575,8 @@ class QueueSessionServiceTest {
         verify(sessionOperationRepository).save(any(SessionOperation.class));
         verify(sessionOperationRepository, org.mockito.Mockito.times(1))
                 .save(any(SessionOperation.class));
+        verify(outboxEventRepository, org.mockito.Mockito.times(1))
+                .saveAll(any());
         verify(outboxEventRepository, org.mockito.Mockito.times(1))
                 .save(any(OutboxEvent.class));
         verify(queueOperationRepository, org.mockito.Mockito.times(1))
@@ -1005,6 +1068,17 @@ class QueueSessionServiceTest {
         QueueEntry entry = createEntry(status);
         entry.setTicketNumber(ticketNumber);
         entry.setTicketCode("T" + ticketNumber);
+        return entry;
+    }
+
+    private QueueEntry createEntry(
+            QueueSession session,
+            QueueEntryStatus status,
+            int ticketNumber
+    ) {
+        QueueEntry entry = createEntry(status, ticketNumber);
+        entry.setSession(session);
+        entry.setCustomerUserId(UUID.randomUUID());
         return entry;
     }
 }

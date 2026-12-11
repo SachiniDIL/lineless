@@ -285,6 +285,13 @@ public class QueueSessionService {
                 .toList();
         queueOperationRepository.saveAll(entryOperations);
 
+        List<OutboxEvent> entryEvents = activeEntries.stream()
+                .map(entry -> createEntryCancellationEvent(entry, normalizedReason))
+                .toList();
+        if (!entryEvents.isEmpty()) {
+            outboxEventRepository.saveAll(entryEvents);
+        }
+
         session.setStatus(QueueSessionStatus.CANCELLED);
         session.setCancellationReason(normalizedReason);
         session.setClosedAt(Instant.now());
@@ -310,6 +317,28 @@ public class QueueSessionService {
         details.put("cancellationReason", cancellationReason);
         operation.setDetails(details);
         return operation;
+    }
+
+    private OutboxEvent createEntryCancellationEvent(
+            QueueEntry entry,
+            String cancellationReason
+    ) {
+        ObjectNode payload = JsonNodeFactory.instance.objectNode();
+        payload.put("entryId", entry.getId().toString());
+        payload.put("sessionId", entry.getSession().getId().toString());
+        payload.put("queueId", entry.getSession().getQueue().getId().toString());
+        payload.put("customerUserId", entry.getCustomerUserId().toString());
+        payload.put("ticketNumber", entry.getTicketNumber());
+        payload.put("ticketCode", entry.getTicketCode());
+        payload.put("status", QueueEntryStatus.CANCELLED.name());
+        payload.put("cancellationReason", cancellationReason);
+
+        OutboxEvent event = BeanUtils.instantiateClass(OutboxEvent.class);
+        event.setAggregateType("QueueEntry");
+        event.setAggregateId(entry.getId());
+        event.setEventType("QUEUE_ENTRY_CANCELLED");
+        event.setPayload(payload);
+        return event;
     }
 
     private QueueSession createOpenSession(
