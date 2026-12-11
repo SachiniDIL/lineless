@@ -174,6 +174,12 @@ partition and retain their order. Delivery is at least once: an event can be
 published again if Kafka acknowledges it but Queue Service cannot persist the
 published marker in PostgreSQL. Consumers must deduplicate using `eventId`.
 
+Session cancellation emits `QUEUE_SESSION_CANCELLED` for the session and one
+`QUEUE_ENTRY_CANCELLED` event for each affected customer entry. The session and
+entry events are created in the same database transaction as the cancellation.
+Consumers deduplicate each event using `eventId` and must not rely on ordering
+between the `QueueSession` aggregate and individual `QueueEntry` aggregates.
+
 Production deployment must provision `queue-events` before starting Queue
 Service, with partition count, replication factor, and retention suited to the
 production cluster and consumer recovery requirements. The local topic
