@@ -174,6 +174,24 @@ partition and retain their order. Delivery is at least once: an event can be
 published again if Kafka acknowledges it but Queue Service cannot persist the
 published marker in PostgreSQL. Consumers must deduplicate using `eventId`.
 
+Queue Service's PostgreSQL outbox cleanup is disabled by default. When enabled,
+it retains published events for 30 days after `publishedAt` and deletes them in
+batches of 500 by default. Deployments enable and configure it with environment
+variables, for example:
+
+```properties
+OUTBOX_CLEANUP_ENABLED=true
+OUTBOX_CLEANUP_RETENTION=P30D
+OUTBOX_CLEANUP_BATCH_SIZE=500
+OUTBOX_CLEANUP_INTERVAL=PT1H
+```
+
+Unpublished events and events with either claim field populated are never
+deleted. `publishedAt`
+means Kafka acknowledged the producer send; it does not mean a consumer
+processed the event. PostgreSQL outbox retention is separate from Kafka topic
+retention and does not extend the broker's consumer replay window.
+
 Session cancellation emits `QUEUE_SESSION_CANCELLED` for the session and one
 `QUEUE_ENTRY_CANCELLED` event for each affected customer entry. The session and
 entry events are created in the same database transaction as the cancellation.
