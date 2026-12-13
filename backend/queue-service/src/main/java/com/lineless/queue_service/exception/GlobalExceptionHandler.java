@@ -2,6 +2,8 @@ package com.lineless.queue_service.exception;
 
 import com.lineless.queue_service.dto.responses.ApiErrorResponse;
 import com.lineless.queue_service.dto.responses.ApiErrorResponse.FieldValidationError;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -18,6 +20,7 @@ import java.time.Instant;
 import java.util.List;
 
 @RestControllerAdvice
+@Slf4j
 public class GlobalExceptionHandler {
 
     @ExceptionHandler({BusinessNotFoundException.class, QueueNotFoundException.class})
@@ -80,9 +83,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiErrorResponse> handleMalformedRequestBody(
-            HttpMessageNotReadableException exception
-    ) {
+    public ResponseEntity<ApiErrorResponse> handleMalformedRequestBody() {
         return response(HttpStatus.BAD_REQUEST, "Malformed or unreadable request body");
     }
 
@@ -107,14 +108,17 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<ApiErrorResponse> handleMethodNotAllowed(
-            HttpRequestMethodNotSupportedException exception
-    ) {
+    public ResponseEntity<ApiErrorResponse> handleMethodNotAllowed() {
         return response(HttpStatus.METHOD_NOT_ALLOWED, "HTTP method is not supported for this endpoint");
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiErrorResponse> handleUnexpectedException(Exception exception) {
+    public ResponseEntity<ApiErrorResponse> handleUnexpectedException(
+            Exception exception,
+            HttpServletRequest request
+    ) {
+        log.error("Unexpected exception for {} {} (requestId={})",
+                request.getMethod(), request.getRequestURI(), request.getRequestId(), exception);
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
     }
 

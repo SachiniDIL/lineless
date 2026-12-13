@@ -1,10 +1,14 @@
 package com.lineless.queue_service.exception;
 
 import com.lineless.queue_service.dto.requests.CreateBusinessRequest;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import jakarta.validation.Valid;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -117,13 +121,29 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void shouldKeepUnexpectedErrorsAt500WithSafeMessage() throws Exception {
-        mockMvc.perform(get("/test-errors/unexpected"))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.status").value(500))
-                .andExpect(jsonPath("$.message").value("An unexpected error occurred"))
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.not(
-                        org.hamcrest.Matchers.containsString("database password")
-                )));
+        Logger logger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            mockMvc.perform(get("/test-errors/unexpected"))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.status").value(500))
+                    .andExpect(jsonPath("$.message").value("An unexpected error occurred"))
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.not(
+                            org.hamcrest.Matchers.containsString("internal failure")
+                    )));
+
+            ILoggingEvent logEvent = appender.list.getFirst();
+            org.assertj.core.api.Assertions.assertThat(logEvent.getFormattedMessage())
+                    .contains("GET /test-errors/unexpected")
+                    .contains("requestId=");
+            org.assertj.core.api.Assertions.assertThat(logEvent.getThrowableProxy())
+                    .isNotNull();
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
 
         mockMvc.perform(get("/test-errors/invalid-business-timezone"))
                 .andExpect(status().isInternalServerError())
@@ -191,20 +211,23 @@ class GlobalExceptionHandlerTest {
         }
 
         @PostMapping("/test-errors/validation")
-        void validation(@Valid @RequestBody CreateBusinessRequest request) {
+        String validation(@Valid @RequestBody CreateBusinessRequest request) {
+            return request.getName();
         }
 
         @PostMapping("/test-errors/malformed")
-        void malformed(@RequestBody CreateBusinessRequest request) {
+        String malformed(@RequestBody CreateBusinessRequest request) {
+            return request.getName();
         }
 
         @GetMapping("/test-errors/business/{businessId}")
-        void invalidBusinessId(@PathVariable UUID businessId) {
+        String invalidBusinessId(@PathVariable UUID businessId) {
+            return businessId.toString();
         }
 
         @GetMapping("/test-errors/unexpected")
         void unexpected() {
-            throw new IllegalStateException("database password must not be exposed");
+            throw new IllegalStateException("internal failure");
         }
 
         @GetMapping("/test-errors/invalid-business-timezone")
