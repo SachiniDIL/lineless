@@ -247,6 +247,13 @@ services:
     ports:
       - "8081:8081"
 
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8081/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
     volumes:
       - ./infrastructure/secrets/jwt-public.pem:/run/secrets/jwt-public.pem:ro
 

@@ -24,6 +24,10 @@ public class SecurityConfig {
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(HttpMethod.GET,
+                                "/actuator/health",
+                                "/actuator/health/liveness",
+                                "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/businesses").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/businesses/*").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST,
