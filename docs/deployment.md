@@ -178,7 +178,7 @@ See [security-and-identity.md](security-and-identity.md) for token, cookie, assi
 
 Queue exposes only Actuator health over HTTP and hides health details. Liveness is independent of PostgreSQL and Kafka; readiness includes application readiness and PostgreSQL but excludes Kafka. The image and Compose health checks call /actuator/health/readiness: 60-second start period, 10-second interval, 5-second timeout, and 10 retries.
 
-Auth Compose checks /actuator/health/readiness. The Auth readiness probes are explicitly enabled in its prod profile, while base Compose selects dev; verify that the readiness URL is available in the local profile before relying on the Auth container health status. Auth also exposes health,info and configures health details as always; review and restrict management endpoint exposure and details for deployment. Mailpit, Notification, Gateway, and frontend lack usable health checks in the current Compose setup.
+Auth Compose checks `/actuator/health/readiness` on port 8083. Auth enables probes in both `dev` and `prod`: readiness includes Spring readiness state, PostgreSQL, and Redis, while liveness includes only Spring liveness state. Auth exposes only health and info over HTTP; its development profile shows health details, while production shows details only when authorized. Mailpit, Notification, Gateway, and frontend lack usable health checks in the current Compose setup.
 
 There is no checked-in centralized metrics, alerting, tracing, or log-aggregation deployment. Add operational monitoring appropriate to the target environment, and do not log tokens, credentials, private keys, or unnecessary customer data.
 

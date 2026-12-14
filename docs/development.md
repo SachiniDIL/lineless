@@ -95,6 +95,8 @@ docker compose logs --tail 100 postgres redis kafka auth-service queue-service
 
 PostgreSQL, Redis, Kafka, Auth Service, and Queue Service have Compose health checks. The one-shot `kafka-topic-init` service exits after provisioning; an exited status is expected on success. Mailpit has no Compose health check.
 
+Auth's `dev` profile enables Actuator liveness and readiness probes. Readiness checks Spring readiness state, PostgreSQL, and Redis; liveness checks only the application liveness state. The Compose Auth health check calls `/actuator/health/readiness` on port 8083.
+
 To check the local Queue Service topic:
 
 ```powershell

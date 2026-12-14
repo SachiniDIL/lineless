@@ -76,6 +76,8 @@ The authentication endpoints below do not require a bearer access token. Browser
 
 The application also exposes `GET /actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`, and `/actuator/info` without authentication. Only health and info are exposed by the configured actuator exposure setting. Health details are `always` in the base configuration and `when-authorized` in the production profile.
 
+The `dev` and `prod` profiles enable liveness and readiness probes. Liveness includes only `livenessState`, so database and Redis availability do not make the process appear dead. Readiness includes `readinessState`, PostgreSQL (`db`), and Redis (`redis`), because Auth needs both dependencies to serve its normal requests.
+
 ## 4. JWT and security
 
 ### Signing and validation
@@ -156,7 +158,7 @@ Compose selects the `dev` profile. For host-run development, Auth's `application
 | `REFRESH_COOKIE_NAME`, `REFRESH_COOKIE_SAME_SITE` | Production cookie settings; defaults are `lineless_refresh` and `Lax`. Cookie path, HttpOnly, and Secure values are set by profile properties. |
 | `ADMIN_BOOTSTRAP_ENABLED`, `ADMIN_BOOTSTRAP_NAME`, `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD` | Optional server-side creation of the initial verified `ADMIN` account. Disabled by default; bootstrap password configuration must meet its validation rules. |
 
-The base application exposes `health` and `info`; the production profile hides health details unless authorized. Local development currently sets health details to `always`.
+The base application exposes `health` and `info`. Both `dev` and `prod` enable liveness and readiness groups: liveness checks only `livenessState`; readiness checks `readinessState`, PostgreSQL, and Redis. The production profile hides health details unless authorized. Local development currently sets health details to `always`.
 
 ### Known configuration limitations
 
