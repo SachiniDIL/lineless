@@ -47,26 +47,31 @@ Auth currently places `USER` or `ADMIN` in JWT role claims. Queue Service checks
 
 ```text
 lineless/
-├── backend/
-│   ├── api-gateway/
-│   ├── auth-service/
-│   ├── notification-service/
-│   └── queue-service/
-├── docs/                         # currently empty
-├── frontend/                     # currently empty
-├── infrastructure/
-│   └── docker/
-│       ├── kafka/create-topics.sh
-│       ├── postgres/init/01-create-databases.sql
-│       └── redis/redis.conf
-├── .github/workflows/
-│   ├── auth-service-ci.yml
-│   └── queue-service-ci.yml
-├── .env.example
-├── docker-compose.yml
-└── docker-compose.prod.yml
+|-- AGENTS.md
+|-- backend/
+|   |-- api-gateway/                 # README.md
+|   |-- auth-service/                # README.md
+|   |-- notification-service/        # README.md
+|   `-- queue-service/               # README.md
+|-- docs/
+|   |-- messaging/
+|   |   `-- kafka-contracts.md
+|   |-- deployment.md
+|   |-- development.md
+|   `-- security-and-identity.md
+|-- frontend/                        # currently empty
+|-- infrastructure/
+|   `-- docker/
+|       |-- kafka/create-topics.sh
+|       |-- postgres/init/01-create-databases.sql
+|       `-- redis/redis.conf
+|-- .github/workflows/
+|   |-- auth-service-ci.yml
+|   `-- queue-service-ci.yml
+|-- .env.example
+|-- docker-compose.yml
+`-- docker-compose.prod.yml
 ```
-
 ## Local development
 
 ### Prerequisites
@@ -163,11 +168,7 @@ cd backend/auth-service
 
 ## Production Compose overlay
 
-The repository includes a production Compose overlay, but it is not a substitute for deployment-specific security, secrets management, networking, broker provisioning, monitoring, and availability configuration. It removes host-published service ports and requires production environment values. The local Kafka topic initializer is disabled by the overlay; provision `queue-events` in the production Kafka environment before starting Queue Service.
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-```
+The overlay provides production-oriented settings, including required environment values, production profiles, no host-published application ports, and disabling of the local Kafka topic initializer. It does not make the current full Compose application buildable: API Gateway, Notification Service, and frontend have no Dockerfiles. Do not use an `up --build` command for the full stack until those images are provided. See [deployment.md](docs/deployment.md) for current limitations and deployment requirements.
 
 Do not commit secrets, private keys, real credentials, or production environment files.
 

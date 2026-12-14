@@ -1,4 +1,4 @@
-﻿# Instructions for AI coding agents
+# Instructions for AI coding agents
 
 These instructions apply to the entire LineLess repository. Follow any more specific instructions in a subdirectory as well as these root rules.
 
@@ -20,7 +20,7 @@ The services use Java 21 and Spring Boot. Auth and Queue use PostgreSQL database
 - Keep each service responsible for its own business logic and data. Do not query or write another service's database directly.
 - Prefer the smallest simple, maintainable change. Avoid unnecessary dependencies, abstractions, infrastructure, and unrelated refactoring.
 - Respect the user's requested scope. Do not reformat or change unrelated files.
-- Use Java 21 and each service's checked-in Maven Wrapper. Use .mvnw.cmd on Windows and ./mvnw on Unix-like systems.
+- Use Java 21 and each service's checked-in Maven Wrapper. Use mvnw.cmd on Windows and ./mvnw on Unix-like systems.
 - Use .properties for configuration where that is the established service convention.
 - Do not infer that a dependency, property, endpoint, route, or feature is active just because it is present in a POM or Compose file. Confirm that application code consumes it.
 

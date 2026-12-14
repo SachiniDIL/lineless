@@ -9,31 +9,31 @@ See the [project README](../README.md), [architecture design](../DESIGN.md), [de
 The base Compose file defines local infrastructure and application services. Only Auth and Queue Service currently have Dockerfiles. Compose also references missing Dockerfiles for API Gateway, Notification Service, and the frontend; the frontend directory is empty.
 
 ```mermaid
-    flowchart LR
-        Client[Browser or API client]
-        subgraph Compose[Docker Compose: lineless-network]
-            Auth[Auth Service :8083]
-            Queue[Queue Service :8081]
-            Gateway[Gateway :8080; no Dockerfile or routes]
-            Notify[Notification; no Dockerfile or host port]
-            Pg[(PostgreSQL 17)]
-            Redis[(Redis 7)]
-            Mailpit[Mailpit]
-            Kafka[(Kafka 4.1.0)]
-            Init[Kafka topic initializer]
-        end
-        Client -->|Current direct local access| Auth
-        Client -->|Current direct local access| Queue
-        Client -.->|Intended ingress, not implemented| Gateway
-        Gateway -.-> Auth
-        Gateway -.-> Queue
-        Auth --> Pg
-        Auth --> Redis
-        Client -->|Local SMTP and web UI ports| Mailpit
-        Queue --> Pg
-        Queue -->|queue-events| Kafka
-        Init -->|Creates local topics| Kafka
-        Kafka -->|queue-joined subscription| Notify
+flowchart LR
+    Client[Browser or API client]
+    subgraph Compose[Docker Compose: lineless-network]
+        Auth[Auth Service :8083]
+        Queue[Queue Service :8081]
+        Gateway[Gateway :8080; no Dockerfile or routes]
+        Notify[Notification; no Dockerfile or host port]
+        Pg[(PostgreSQL 17)]
+        Redis[(Redis 7)]
+        Mailpit[Mailpit]
+        Kafka[(Kafka 4.1.0)]
+        Init[Kafka topic initializer]
+    end
+    Client -->|Current direct local access| Auth
+    Client -->|Current direct local access| Queue
+    Client -.->|Intended ingress, not implemented| Gateway
+    Gateway -.-> Auth
+    Gateway -.-> Queue
+    Auth --> Pg
+    Auth --> Redis
+    Client -->|Local SMTP and web UI ports| Mailpit
+    Queue --> Pg
+    Queue -->|queue-events| Kafka
+    Init -->|Creates local topics| Kafka
+    Kafka -->|queue-joined subscription| Notify
 ```
 
 Auth and Queue can be built and run as containers. The Gateway application can run from its Maven project on the host, but is a scaffold without working routes or JWT validation. Notification can run on the host, but its current Kafka topic and Compose bootstrap configuration do not connect it to Queue events. The frontend is not implemented.
