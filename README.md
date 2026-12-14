@@ -152,6 +152,60 @@ independently using its own Spring Boot configuration.
 The frontend communicates with the backend through
 the API Gateway.
 
+### Queue Service Kafka events
+
+Local Docker Compose provisions the Queue Service transactional outbox topic
+`queue-events` after Kafka passes its readiness check. The local topic uses one
+partition, replication factor 1, and a retention period of 604800000 ms (7 days).
+These settings are intended for the single-broker development environment and
+are not a production availability configuration.
+
+Queue Service publishes an event envelope with these fields:
+
+- `eventId`: stable outbox event UUID.
+- `eventType`: event name.
+- `aggregateType`: aggregate kind.
+- `aggregateId`: aggregate UUID.
+- `occurredAt`: outbox event creation timestamp.
+- `payload`: event-specific JSON data.
+
+The Kafka message key is `aggregateId`, so events for an aggregate use the same
+partition and retain their order. Delivery is at least once: an event can be
+published again if Kafka acknowledges it but Queue Service cannot persist the
+published marker in PostgreSQL. Consumers must deduplicate using `eventId`.
+
+Queue Service's PostgreSQL outbox cleanup is disabled by default. When enabled,
+it retains published events for 30 days after `publishedAt` and deletes them in
+batches of 500 by default. Deployments enable and configure it with environment
+variables, for example:
+
+```properties
+OUTBOX_CLEANUP_ENABLED=true
+OUTBOX_CLEANUP_RETENTION=P30D
+OUTBOX_CLEANUP_BATCH_SIZE=500
+OUTBOX_CLEANUP_INTERVAL=PT1H
+```
+
+Unpublished events and events with either claim field populated are never
+deleted. `publishedAt`
+means Kafka acknowledged the producer send; it does not mean a consumer
+processed the event. PostgreSQL outbox retention is separate from Kafka topic
+retention and does not extend the broker's consumer replay window.
+
+Session cancellation emits `QUEUE_SESSION_CANCELLED` for the session and one
+`QUEUE_ENTRY_CANCELLED` event for each affected customer entry. The session and
+entry events are created in the same database transaction as the cancellation.
+Consumers deduplicate each event using `eventId` and must not rely on ordering
+between the `QueueSession` aggregate and individual `QueueEntry` aggregates.
+
+Production deployment must provision `queue-events` before starting Queue
+Service, with partition count, replication factor, and retention suited to the
+production cluster and consumer recovery requirements. The local topic
+initializer is not the production provisioning mechanism. Production broker
+security and endpoints must be supplied by the deployment environment; the
+local single-broker settings should not be copied as production durability
+settings.
+
 ## Production Deployment
 
 Production deployment uses the additional Compose

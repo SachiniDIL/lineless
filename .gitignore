@@ -7,6 +7,8 @@ infrastructure/secrets/*
 
 # JWT keys and certificates
 *.pem
+!backend/auth-service/src/test/resources/jwt/test-public.pem
+!backend/auth-service/src/test/resources/jwt/test-private.pem
 *.key
 *.p12
 *.jks

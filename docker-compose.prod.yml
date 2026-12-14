@@ -1,6 +1,11 @@
 
 services:
 
+  # The base Compose topic initializer uses single-broker local settings.
+  kafka-topic-init:
+    profiles:
+      - local-development-only
+
   # ==========================================
   # POSTGRESQL
   # ==========================================
@@ -90,6 +95,18 @@ services:
 
     restart: unless-stopped
 
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
+      JWT_ISSUER: ${JWT_ISSUER:?Production JWT issuer required}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?Production JWT audience required}
+
   notification-service:
     ports: []
 
@@ -107,4 +124,4 @@ services:
     restart: unless-stopped
 
   
-  
+

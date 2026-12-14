@@ -1,0 +1,90 @@
+name: Queue Service CI
+
+on:
+  push:
+    paths:
+      - 'backend/queue-service/**'
+      - '.github/workflows/queue-service-ci.yml'
+      - 'docker-compose.yml'
+      - 'docker-compose.prod.yml'
+      - 'infrastructure/docker/kafka/create-topics.sh'
+  pull_request:
+    paths:
+      - 'backend/queue-service/**'
+      - '.github/workflows/queue-service-ci.yml'
+      - 'docker-compose.yml'
+      - 'docker-compose.prod.yml'
+      - 'infrastructure/docker/kafka/create-topics.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  queue-service-ci:
+    name: queue-service-ci
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/queue-service
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/queue-service/pom.xml
+
+      - name: Verify Queue Service
+        run: ./mvnw --batch-mode --no-transfer-progress clean verify
+
+      - name: Build Queue Service Docker image
+        run: docker build --tag lineless-queue-service:ci --file backend/queue-service/Dockerfile backend/queue-service
+        working-directory: .
+
+      - name: Inspect Queue Service Docker image
+        shell: bash
+        working-directory: .
+        run: |
+          image=lineless-queue-service:ci
+          test "$(docker image inspect --format '{{.Config.User}}' "$image")" = "lineless"
+          docker image inspect --format '{{json .Config.ExposedPorts}}' "$image" | grep -q '8081/tcp'
+          healthcheck=$(docker image inspect --format '{{json .Config.Healthcheck.Test}}' "$image")
+          echo "$healthcheck" | grep -q '/actuator/health/readiness'
+          java_version=$(docker run --rm --entrypoint java "$image" -version 2>&1)
+          echo "$java_version" | grep -Eq 'version "21([.]|\")'
+
+      - name: Validate local Compose configuration
+        working-directory: .
+        env:
+          KAFKA_CLUSTER_ID: ci-local-cluster-id
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_local_placeholder_password
+          POSTGRES_DB: ci_db
+          REDIS_PASSWORD: ci_local_placeholder_password
+          JWT_ISSUER: https://ci.invalid
+          JWT_AUDIENCE: lineless-ci
+        run: docker compose config --quiet
+
+      - name: Validate merged production Compose configuration
+        working-directory: .
+        env:
+          KAFKA_CLUSTER_ID: ci-production-cluster-id
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_production_placeholder_password
+          POSTGRES_DB: ci_db
+          REDIS_PASSWORD: ci_production_placeholder_password
+          JWT_ISSUER: https://ci.invalid
+          JWT_AUDIENCE: lineless-ci
+          GOOGLE_CLIENT_ID: ci-placeholder-client-id
+          GOOGLE_CLIENT_SECRET: ci-placeholder-client-secret
+          APP_CORS_ALLOWED_ORIGINS: https://frontend.ci.invalid
+          FRONTEND_BASE_URL: https://frontend.ci.invalid
+          MAIL_HOST: mail.ci.invalid
+          MAIL_USERNAME: ci-placeholder-mail-user
+          MAIL_PASSWORD: ci-placeholder-mail-password
+          MAIL_FROM: noreply@ci.invalid
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet

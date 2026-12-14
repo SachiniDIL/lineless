@@ -1,5 +1,6 @@
 package com.lineless.auth_service.integration;
 
+import com.lineless.auth_service.config.AbstractRedisIntegrationTest;
 import com.lineless.auth_service.dto.request.RegisterRequest;
 import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.repository.UserRepository;
@@ -26,7 +27,7 @@ import static org.mockito.Mockito.doAnswer;
 
 @Testcontainers
 @SpringBootTest
-class RegistrationServiceIntegrationTest {
+class RegistrationServiceIntegrationTest extends AbstractRedisIntegrationTest {
 
     @Container
     static PostgreSQLContainer<?> postgres =

@@ -127,6 +127,34 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
 
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --list >/dev/null 2>&1"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+    networks:
+      - lineless-network
+
+  kafka-topic-init:
+    image: apache/kafka:4.1.0
+    container_name: lineless-kafka-topic-init
+    restart: on-failure
+    entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVER: kafka:19092
+      KAFKA_TOPICS_CLI: /opt/kafka/bin/kafka-topics.sh
+      KAFKA_CONFIGS_CLI: /opt/kafka/bin/kafka-configs.sh
+    volumes:
+      - ./infrastructure/docker/kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
     networks:
       - lineless-network
 
@@ -152,6 +180,8 @@ services:
 
       JWT_PRIVATE_KEY_PATH: ${JWT_PRIVATE_KEY_PATH:-/run/secrets/jwt-private.pem}
       JWT_PUBLIC_KEY_PATH: ${JWT_PUBLIC_KEY_PATH:-/run/secrets/jwt-public.pem}
+      JWT_ISSUER: ${JWT_ISSUER:-https://lineless-auth}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-lineless-api}
 
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -208,16 +238,21 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-lineless}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
 
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: 6379
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-devpassword}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
 
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-
-      JWT_PUBLIC_KEY_PATH: ${JWT_PUBLIC_KEY_PATH:-/run/secrets/jwt-public.pem}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
+      JWT_ISSUER: ${JWT_ISSUER:-https://lineless-auth}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-lineless-api}
 
     ports:
       - "8081:8081"
+
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8081/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 
     volumes:
       - ./infrastructure/secrets/jwt-public.pem:/run/secrets/jwt-public.pem:ro
@@ -225,10 +260,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
       kafka:
         condition: service_started
+      kafka-topic-init:
+        condition: service_completed_successfully
 
     networks:
       - lineless-network

@@ -1,5 +1,6 @@
 package com.lineless.auth_service.integration;
 
+import com.lineless.auth_service.config.AbstractRedisIntegrationTest;
 import com.lineless.auth_service.config.AdminBootstrapRunner;
 import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserRole;
@@ -32,7 +33,7 @@ import static org.mockito.Mockito.*;
 
 @SpringBootTest
 @Testcontainers
-class AdminBootstrapRunnerIntegrationTest {
+class AdminBootstrapRunnerIntegrationTest extends AbstractRedisIntegrationTest {
 
     private static final String ADMIN_EMAIL = "concurrent-admin@example.com";
 

@@ -1,5 +1,6 @@
 package com.lineless.auth_service.integration;
 
+import com.lineless.auth_service.config.AbstractRedisIntegrationTest;
 import com.lineless.auth_service.entity.IdentityProvider;
 import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserIdentity;
@@ -28,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional
 @Testcontainers
 @SpringBootTest
-class UserIdentityRepositoryTest {
+class UserIdentityRepositoryTest extends AbstractRedisIntegrationTest {
 
     @Autowired
     private UserIdentityRepository userIdentityRepository;
