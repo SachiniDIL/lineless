@@ -32,7 +32,8 @@ public final class RedisTestContainer {
         GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7"))
                 .withExposedPorts(6379)
                 .withCommand("redis-server", "--requirepass", REDIS_PASSWORD)
-                .waitingFor(Wait.forListeningPort());
+                .waitingFor(Wait.forSuccessfulCommand(
+                        "redis-cli --no-auth-warning -a " + REDIS_PASSWORD + " ping"));
         redis.start();
         return redis;
     }
