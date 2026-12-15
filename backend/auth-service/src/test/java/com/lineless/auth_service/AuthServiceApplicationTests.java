@@ -61,7 +61,9 @@ class AuthServiceApplicationTests extends AbstractRedisIntegrationTest {
 		HttpResponse<String> response = get("/actuator/health/readiness");
 
 		org.assertj.core.api.Assertions.assertThat(healthResponse.statusCode()).isEqualTo(200);
-		org.assertj.core.api.Assertions.assertThat(response.statusCode()).isEqualTo(200);
+		org.assertj.core.api.Assertions.assertThat(response.statusCode())
+				.as("Readiness response body: %s", response.body())
+				.isEqualTo(200);
 		org.assertj.core.api.Assertions.assertThat(response.body())
 				.contains("\"status\":\"UP\"")
 				.contains("\"db\"")
