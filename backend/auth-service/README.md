@@ -97,7 +97,9 @@ Issuer, audience, signature, and standard time claims are validated by the JWT d
 
 ### Roles and authorization boundary
 
-The `UserRole` enum defines `USER`, `ADMIN`, `BUSINESS_ADMIN`, and `QUEUE_ADMIN`, persisted as multi-role assignments in `user_roles`. `ADMIN` is the platform-level role. Public registration and Google authentication grant only `USER`. Role-management APIs and queue-admin invitation flows are planned and are **not implemented** in this service today.
+The `UserRole` enum defines `USER`, `ADMIN`, `BUSINESS_ADMIN`, and `QUEUE_ADMIN`, persisted as multi-role assignments in `user_roles`. `ADMIN` is the platform-level role. Public registration and Google authentication grant only `USER`.
+
+Platform administrators can manage privileged global roles through `PUT` and `DELETE /api/auth/admin/users/{userId}/roles`, with JSON body `{"role":"ADMIN"}`, `{"role":"BUSINESS_ADMIN"}`, or `{"role":"QUEUE_ADMIN"}`. These endpoints require a bearer token with `ROLE_ADMIN`; `USER` is not a manageable role. Both operations return `204 No Content`; unknown users return `404`, and invalid roles return `400`. Duplicate grants and revoking an unassigned role are safe no-ops. Newly issued login and refresh responses load current role assignments. These global roles do not define business or queue scope; Queue Service must continue checking its own active assignments.
 
 Adding those role claims will identify administrator capabilities, not their resource scope. Queue Service must continue checking its own active Business Admin or Queue Admin assignments for the requested business and queue. A role claim alone must not grant access to all businesses or queues.
 

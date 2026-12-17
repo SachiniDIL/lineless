@@ -71,6 +71,12 @@ class AuthControllerTest {
     @MockitoBean
     private UserRoleAssignmentRepository userRoleAssignmentRepository;
 
+    @MockitoBean
+    private UserRoleManagementService userRoleManagementService;
+
+    @MockitoBean
+    private com.lineless.auth_service.repository.UserRepository userRepository;
+
     @Test
     void shouldRegisterUserSuccessfully() throws Exception {
 

@@ -3,6 +3,7 @@ package com.lineless.auth_service.controller;
 import com.lineless.auth_service.dto.request.*;
 import com.lineless.auth_service.dto.response.AuthResponse;
 import com.lineless.auth_service.dto.response.UserResponse;
+import com.lineless.auth_service.dto.request.RoleManagementRequest;
 import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserRole;
 import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
@@ -19,6 +20,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import java.util.UUID;
 
 import java.util.List;
 
@@ -37,6 +44,24 @@ public class AuthController {
     private final ForgotPasswordService forgotPasswordService;
     private final ResetPasswordService resetPasswordService;
     private final UserRoleAssignmentRepository userRoleAssignmentRepository;
+    private final UserRoleManagementService userRoleManagementService;
+    private final com.lineless.auth_service.repository.UserRepository userRepository;
+
+    @PutMapping("/admin/users/{userId}/roles")
+    public ResponseEntity<Void> grantRole(@PathVariable UUID userId,
+            @Valid @RequestBody RoleManagementRequest request,
+            @AuthenticationPrincipal Jwt caller) {
+        User grantedBy = userRepository.findById(UUID.fromString(caller.getSubject())).orElseThrow();
+        userRoleManagementService.grant(userId, request.role(), grantedBy);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/admin/users/{userId}/roles")
+    public ResponseEntity<Void> revokeRole(@PathVariable UUID userId,
+            @Valid @RequestBody RoleManagementRequest request) {
+        userRoleManagementService.revoke(userId, request.role());
+        return ResponseEntity.noContent().build();
+    }
 
     @Value("${app.auth.refresh-cookie.name}")
     private String refreshCookieName;
