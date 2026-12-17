@@ -35,10 +35,6 @@ public class User {
     @Column(name = "status", nullable = false, length = 20)
     private UserStatus status = UserStatus.ACTIVE;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "role", nullable = false, length = 20)
-    private UserRole role = UserRole.USER;
-
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified = false;
 

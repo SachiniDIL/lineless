@@ -3,11 +3,14 @@ package com.lineless.auth_service.service;
 import com.lineless.auth_service.dto.request.RegisterRequest;
 import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserRole;
+import com.lineless.auth_service.entity.UserRoleAssignment;
 import com.lineless.auth_service.repository.UserRepository;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.Locale;
 import java.util.Optional;
@@ -17,7 +20,9 @@ import java.util.Optional;
 public class RegistrationService {
 
     private final UserRepository userRepository;
+    private final UserRoleAssignmentRepository userRoleAssignmentRepository;
     private final PasswordEncoder passwordEncoder;
+    private final TransactionOperations transactionOperations;
 
     public Optional<User> register(RegisterRequest request) {
 
@@ -35,10 +40,16 @@ public class RegistrationService {
         user.setPasswordHash(
                 passwordEncoder.encode(request.password())
         );
-        user.setRole(UserRole.USER);
 
         try {
-            return Optional.of(userRepository.saveAndFlush(user));
+            User savedUser = transactionOperations.execute(status -> {
+                User persistedUser = userRepository.saveAndFlush(user);
+                userRoleAssignmentRepository.saveAndFlush(
+                        new UserRoleAssignment(persistedUser, UserRole.USER)
+                );
+                return persistedUser;
+            });
+            return Optional.ofNullable(savedUser);
 
         } catch (DataIntegrityViolationException exception) {
 

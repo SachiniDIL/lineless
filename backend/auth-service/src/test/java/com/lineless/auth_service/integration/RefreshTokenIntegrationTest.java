@@ -72,7 +72,6 @@ class RefreshTokenIntegrationTest extends AbstractRedisIntegrationTest {
         user.setName("Test User");
         user.setEmail("test@example.com");
         user.setPasswordHash("test-hash");
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);
@@ -103,7 +102,6 @@ class RefreshTokenIntegrationTest extends AbstractRedisIntegrationTest {
         user.setName("Rotation Test User");
         user.setEmail("rotation@example.com");
         user.setPasswordHash("test-hash");
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);
@@ -146,7 +144,6 @@ class RefreshTokenIntegrationTest extends AbstractRedisIntegrationTest {
         user.setName("Reuse Test User");
         user.setEmail("reuse@example.com");
         user.setPasswordHash("test-hash");
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);
@@ -185,7 +182,6 @@ class RefreshTokenIntegrationTest extends AbstractRedisIntegrationTest {
         user.setName("Expired Token User");
         user.setEmail("expired@example.com");
         user.setPasswordHash("test-hash");
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);
@@ -218,7 +214,6 @@ class RefreshTokenIntegrationTest extends AbstractRedisIntegrationTest {
         user.setName("Concurrent Test User");
         user.setEmail("concurrent@example.com");
         user.setPasswordHash("test-hash");
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);
@@ -293,7 +288,6 @@ class RefreshTokenIntegrationTest extends AbstractRedisIntegrationTest {
         user.setName("Logout Test User");
         user.setEmail("logout@example.com");
         user.setPasswordHash("test-hash");
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);

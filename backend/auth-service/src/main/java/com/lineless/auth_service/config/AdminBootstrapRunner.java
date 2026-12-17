@@ -2,14 +2,17 @@ package com.lineless.auth_service.config;
 
 import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserRole;
+import com.lineless.auth_service.entity.UserRoleAssignment;
 import com.lineless.auth_service.entity.UserStatus;
 import com.lineless.auth_service.repository.UserRepository;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionOperations;
 
 import org.hibernate.exception.ConstraintViolationException;
 
@@ -21,6 +24,7 @@ import jakarta.validation.constraints.Size;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.Locale;
 
@@ -35,7 +39,9 @@ public class AdminBootstrapRunner implements CommandLineRunner {
             Validation.buildDefaultValidatorFactory().getValidator();
 
     private final UserRepository userRepository;
+    private final UserRoleAssignmentRepository userRoleAssignmentRepository;
     private final PasswordEncoder passwordEncoder;
+    private final TransactionOperations transactionOperations;
 
     private final boolean enabled;
     private final String adminName;
@@ -44,14 +50,18 @@ public class AdminBootstrapRunner implements CommandLineRunner {
 
     public AdminBootstrapRunner(
             UserRepository userRepository,
+            UserRoleAssignmentRepository userRoleAssignmentRepository,
             PasswordEncoder passwordEncoder,
+            TransactionOperations transactionOperations,
             @Value("${app.bootstrap.admin.enabled:false}") boolean enabled,
             @Value("${app.bootstrap.admin.name:}") String adminName,
             @Value("${app.bootstrap.admin.email:}") String adminEmail,
             @Value("${app.bootstrap.admin.password:}") String adminPassword
     ) {
         this.userRepository = userRepository;
+        this.userRoleAssignmentRepository = userRoleAssignmentRepository;
         this.passwordEncoder = passwordEncoder;
+        this.transactionOperations = transactionOperations;
         this.enabled = enabled;
         this.adminName = adminName;
         this.adminEmail = adminEmail;
@@ -94,12 +104,14 @@ public class AdminBootstrapRunner implements CommandLineRunner {
         if (existingUser.isPresent()) {
 
             User existing = existingUser.get();
+            List<UserRole> existingRoles =
+                    userRoleAssignmentRepository.findRolesByUserId(existing.getId());
 
-            if (existing.getRole() != UserRole.ADMIN) {
+            if (!existingRoles.contains(UserRole.ADMIN)) {
                 log.warn(
-                        "Admin bootstrap skipped. Account {} already exists with role {}. It was not promoted.",
+                        "Admin bootstrap skipped. Account {} already exists with roles {}. It was not promoted.",
                         normalizedEmail,
-                        existing.getRole()
+                        existingRoles
                 );
             } else {
                 log.info(
@@ -117,7 +129,6 @@ public class AdminBootstrapRunner implements CommandLineRunner {
         admin.setName(normalizedName);
         admin.setEmail(normalizedEmail);
         admin.setPasswordHash(passwordEncoder.encode(adminPassword));
-        admin.setRole(UserRole.ADMIN);
         admin.setStatus(UserStatus.ACTIVE);
 
         // Bootstrap admin email is trusted through server-side configuration.
@@ -125,7 +136,15 @@ public class AdminBootstrapRunner implements CommandLineRunner {
         admin.setEmailVerifiedAt(OffsetDateTime.now(ZoneOffset.UTC));
 
         try {
-            userRepository.saveAndFlush(admin);
+            transactionOperations.executeWithoutResult(status -> {
+                User savedAdmin = userRepository.saveAndFlush(admin);
+                userRoleAssignmentRepository.saveAndFlush(
+                        new UserRoleAssignment(savedAdmin, UserRole.USER)
+                );
+                userRoleAssignmentRepository.saveAndFlush(
+                        new UserRoleAssignment(savedAdmin, UserRole.ADMIN)
+                );
+            });
             log.info("Initial admin account created: {}", normalizedEmail);
 
         } catch (DataIntegrityViolationException exception) {

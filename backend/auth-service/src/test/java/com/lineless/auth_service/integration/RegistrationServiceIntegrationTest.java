@@ -3,7 +3,9 @@ package com.lineless.auth_service.integration;
 import com.lineless.auth_service.config.AbstractRedisIntegrationTest;
 import com.lineless.auth_service.dto.request.RegisterRequest;
 import com.lineless.auth_service.entity.User;
+import com.lineless.auth_service.entity.UserRole;
 import com.lineless.auth_service.repository.UserRepository;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import com.lineless.auth_service.service.RegistrationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,8 @@ class RegistrationServiceIntegrationTest extends AbstractRedisIntegrationTest {
     @MockitoSpyBean
     private UserRepository userRepository;
     @Autowired
+    private UserRoleAssignmentRepository userRoleAssignmentRepository;
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @DynamicPropertySource
@@ -68,6 +72,8 @@ class RegistrationServiceIntegrationTest extends AbstractRedisIntegrationTest {
         assertThat(result).isPresent();
         assertThat(result.get().getEmail()).isEqualTo("jane@example.com");
         assertThat(userRepository.count()).isEqualTo(1);
+        assertThat(userRoleAssignmentRepository.findRolesByUserId(result.get().getId()))
+                .containsExactly(UserRole.USER);
     }
 
     @Test

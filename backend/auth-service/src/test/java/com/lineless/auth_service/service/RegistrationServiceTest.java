@@ -4,14 +4,18 @@ package com.lineless.auth_service.service;
 import com.lineless.auth_service.dto.request.RegisterRequest;
 import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserRole;
+import com.lineless.auth_service.entity.UserRoleAssignment;
 import com.lineless.auth_service.repository.UserRepository;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.Optional;
 
@@ -26,13 +30,18 @@ class RegistrationServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private UserRoleAssignmentRepository userRoleAssignmentRepository;
+
     private RegistrationService registrationService;
 
     @BeforeEach
     void setUp() {
         registrationService = new RegistrationService(
                 userRepository,
-                new BCryptPasswordEncoder()
+                userRoleAssignmentRepository,
+                new BCryptPasswordEncoder(),
+                TransactionOperations.withoutTransaction()
         );
     }
 
@@ -125,7 +134,11 @@ class RegistrationServiceTest {
 
         User user = registrationService.register(request).orElseThrow();
 
-        assertThat(user.getRole()).isEqualTo(UserRole.USER);
+        ArgumentCaptor<UserRoleAssignment> roleCaptor =
+                ArgumentCaptor.forClass(UserRoleAssignment.class);
+        verify(userRoleAssignmentRepository).saveAndFlush(roleCaptor.capture());
+        assertThat(roleCaptor.getValue().getUser()).isSameAs(user);
+        assertThat(roleCaptor.getValue().getRole()).isEqualTo(UserRole.USER);
     }
 
     @Test

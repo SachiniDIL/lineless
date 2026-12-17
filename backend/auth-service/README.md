@@ -72,7 +72,7 @@ The authentication endpoints below do not require a bearer access token. Browser
 | `POST /api/auth/reset-password` | Set a new password with a reset token | No bearer token; CSRF applies | JSON: `token`, `newPassword` | `204 No Content` |
 | `GET /api/auth/csrf` | Obtain a CSRF token | Public | No body | `200 OK`, JSON `token`; sets `XSRF-TOKEN` cookie |
 
-`AuthResponse` contains `accessToken`, `tokenType`, `expiresIn`, and `user`. The `user` object contains `id`, `name`, `email`, and `role`. Error responses use the `timestamp`, `status`, `error`, and `message` fields. Rate limit rejection is `429 Too Many Requests`; Redis rate-limit infrastructure failure is `503 Service Unavailable`.
+`AuthResponse` contains `accessToken`, `tokenType`, `expiresIn`, and `user`. The `user` object contains `id`, `name`, `email`, and `roles` (a sorted list of role names). Error responses use the `timestamp`, `status`, `error`, and `message` fields. Rate limit rejection is `429 Too Many Requests`; Redis rate-limit infrastructure failure is `503 Service Unavailable`.
 
 The application also exposes `GET /actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`, and `/actuator/info` without authentication. Only health and info are exposed by the configured actuator exposure setting. Health details are `always` in the base configuration and `when-authorized` in the production profile.
 
@@ -91,13 +91,13 @@ Tokens contain:
 - `aud`: configured API audience.
 - `iat` and `exp`: issue and expiry timestamps.
 - `jti`: token identifier.
-- `roles`: current account role claim.
+- `roles`: sorted list of current account role names.
 
 Issuer, audience, signature, and standard time claims are validated by the JWT decoder. Queue Service performs its own token validation and must not rely on the Gateway as its only security layer.
 
 ### Roles and authorization boundary
 
-The current `UserRole` enum contains only `USER` and `ADMIN`. `ADMIN` is the platform-level role. `BUSINESS_ADMIN` and `QUEUE_ADMIN` are planned Auth/JWT roles and are **not implemented** in this service today.
+The `UserRole` enum defines `USER`, `ADMIN`, `BUSINESS_ADMIN`, and `QUEUE_ADMIN`, persisted as multi-role assignments in `user_roles`. `ADMIN` is the platform-level role. Public registration and Google authentication grant only `USER`. Role-management APIs and queue-admin invitation flows are planned and are **not implemented** in this service today.
 
 Adding those role claims will identify administrator capabilities, not their resource scope. Queue Service must continue checking its own active Business Admin or Queue Admin assignments for the requested business and queue. A role claim alone must not grant access to all businesses or queues.
 
@@ -128,13 +128,14 @@ Auth owns PostgreSQL database `auth_db`. In Compose, the PostgreSQL initializati
 
 Main tables and relationships:
 
-- `users`: account profile, unique email, password hash when applicable, status, role, and email-verification state.
+- `users`: account profile, unique email, password hash when applicable, status, and email-verification state.
+- `user_roles`: user-linked role assignments (`user_id`, `role`, optional `granted_by_user_id`, `created_at`) with composite primary key `(user_id, role)`.
 - `user_identities`: external identity provider and subject linked to a user. Provider/subject and user/provider pairs are unique.
 - `refresh_tokens`: user-linked hashed token, family, expiry, revocation, and rotation relationship. Token hash is unique; user and family indexes support lookups.
 - `email_verification_tokens`: user-linked hashed one-time token, expiry, and usage time; token hash is unique and user ID indexed.
 - `password_reset_tokens`: user-linked hashed one-time token, expiry, and usage time; token hash is unique and user ID indexed.
 
-The six Flyway migrations create users, add the role, add refresh tokens, add external identities, add email verification, and add password-reset tokens. Application code owns schema evolution through new migrations; do not edit migrations already applied to a database.
+The seven Flyway migrations create users, add the legacy role column, add refresh tokens, add external identities, add email verification, add password-reset tokens, and migrate user roles to the `user_roles` table. Application code owns schema evolution through new migrations; do not edit migrations already applied to a database.
 
 ## 7. Configuration
 
@@ -204,7 +205,7 @@ The Auth Dockerfile builds with Maven and Java 21, then runs the executable JAR 
 
 ### Verified current limitations
 
-- Auth roles are currently only `USER` and `ADMIN`.
+- Public registration and Google authentication assign only `USER`; role-management APIs and queue-admin invitations are not yet implemented.
 - The current Google ID-token flow validates Google's token and uses the configured client ID, issuer, and JWK set; `GOOGLE_CLIENT_SECRET` is required by the production Compose overlay but is not used by that implementation.
 - Rate limits do not cover Google login, refresh, logout, verification-token submission, or password-reset submission.
 - Rate-limit client IP comes from the direct servlet remote address; forwarded-header trust is not configured.
@@ -214,7 +215,7 @@ The Auth Dockerfile builds with Maven and Java 21, then runs the executable JAR 
 
 ### Planned
 
-- Add `BUSINESS_ADMIN` and `QUEUE_ADMIN` role claims. These roles are not present in Auth yet. Queue Service must continue using active assignment records to determine the business and queue scope of any administrator action.
+- Implement role-management APIs and queue-admin invitation flows for `BUSINESS_ADMIN` and `QUEUE_ADMIN` assignments. Queue Service must continue using active assignment records to determine the business and queue scope of any administrator action.
 - Align local container SMTP configuration with the Mailpit service.
 - Integrate Auth with the future API Gateway while keeping service-side JWT validation.
 - Add CI image-build validation if required by the project workflow.

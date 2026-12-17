@@ -3,6 +3,9 @@ package com.lineless.auth_service.controller;
 import com.lineless.auth_service.dto.request.*;
 import com.lineless.auth_service.dto.response.AuthResponse;
 import com.lineless.auth_service.dto.response.UserResponse;
+import com.lineless.auth_service.entity.User;
+import com.lineless.auth_service.entity.UserRole;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import com.lineless.auth_service.service.*;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,6 +19,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -31,6 +36,7 @@ public class AuthController {
     private final RegistrationWorkflowService registrationWorkflowService;
     private final ForgotPasswordService forgotPasswordService;
     private final ResetPasswordService resetPasswordService;
+    private final UserRoleAssignmentRepository userRoleAssignmentRepository;
 
     @Value("${app.auth.refresh-cookie.name}")
     private String refreshCookieName;
@@ -59,20 +65,8 @@ public class AuthController {
                 httpRequest.getRemoteAddr()
         );
 
-        String accessToken = jwtService.generateAccessToken(user);
         String refreshToken = refreshTokenService.createRefreshToken(user);
-
-        AuthResponse response = new AuthResponse(
-                accessToken,
-                "Bearer",
-                jwtService.getAccessTokenExpiration(),
-                new UserResponse(
-                        user.getId(),
-                        user.getName(),
-                        user.getEmail(),
-                        user.getRole().name()
-                )
-        );
+        AuthResponse response = buildAuthResponse(user);
 
         HttpHeaders headers = new HttpHeaders();
         refreshTokenCookieService.addRefreshTokenCookie(headers, refreshToken);
@@ -90,24 +84,11 @@ public class AuthController {
                 request.idToken()
         );
 
-        // Generate LineLess access token.
-        String accessToken = jwtService.generateAccessToken(user);
-
         // Create LineLess refresh token.
         String refreshToken = refreshTokenService.createRefreshToken(user);
 
         // Build the same response used by normal login.
-        AuthResponse response = new AuthResponse(
-                accessToken,
-                "Bearer",
-                jwtService.getAccessTokenExpiration(),
-                new UserResponse(
-                        user.getId(),
-                        user.getName(),
-                        user.getEmail(),
-                        user.getRole().name()
-                )
-        );
+        AuthResponse response = buildAuthResponse(user);
 
         // Store refresh token in an HttpOnly cookie.
         HttpHeaders headers = new HttpHeaders();
@@ -143,20 +124,7 @@ public class AuthController {
 
         var user = refreshResult.user();
 
-        // Generate a new access token.
-        String accessToken = jwtService.generateAccessToken(user);
-
-        AuthResponse response = new AuthResponse(
-                accessToken,
-                "Bearer",
-                jwtService.getAccessTokenExpiration(),
-                new UserResponse(
-                        user.getId(),
-                        user.getName(),
-                        user.getEmail(),
-                        user.getRole().name()
-                )
-        );
+        AuthResponse response = buildAuthResponse(user);
 
         // Send the replacement refresh token as an HttpOnly cookie.
         HttpHeaders headers = new HttpHeaders();
@@ -168,6 +136,29 @@ public class AuthController {
         return ResponseEntity.ok()
                 .headers(headers)
                 .body(response);
+    }
+
+    private AuthResponse buildAuthResponse(User user) {
+        List<UserRole> roles =
+                userRoleAssignmentRepository.findRolesByUserId(user.getId());
+        List<String> sortedRoleNames = roles.stream()
+                .map(UserRole::name)
+                .distinct()
+                .sorted()
+                .toList();
+        String accessToken = jwtService.generateAccessToken(user, roles);
+
+        return new AuthResponse(
+                accessToken,
+                "Bearer",
+                jwtService.getAccessTokenExpiration(),
+                new UserResponse(
+                        user.getId(),
+                        user.getName(),
+                        user.getEmail(),
+                        sortedRoleNames
+                )
+        );
     }
 
     @PostMapping("/logout")

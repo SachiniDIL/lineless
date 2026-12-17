@@ -1,18 +1,23 @@
 package com.lineless.auth_service.config;
 
+import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserRole;
+import com.lineless.auth_service.entity.UserRoleAssignment;
 import com.lineless.auth_service.entity.UserStatus;
 import com.lineless.auth_service.repository.UserRepository;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import com.lineless.auth_service.entity.User;
+import org.springframework.transaction.support.TransactionOperations;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.sql.SQLException;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -23,11 +28,13 @@ import static org.mockito.Mockito.*;
 class AdminBootstrapRunnerTest {
 
     private UserRepository userRepository;
+    private UserRoleAssignmentRepository userRoleAssignmentRepository;
     private PasswordEncoder passwordEncoder;
 
     @BeforeEach
     void setUp() {
         userRepository = mock(UserRepository.class);
+        userRoleAssignmentRepository = mock(UserRoleAssignmentRepository.class);
         passwordEncoder = new BCryptPasswordEncoder();
     }
 
@@ -36,7 +43,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 false,
                 "",
                 "",
@@ -54,7 +63,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "",
                 "admin@lineless.local",
@@ -75,7 +86,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "admin@lineless.local",
@@ -95,7 +108,9 @@ class AdminBootstrapRunnerTest {
     void shouldRejectMissingAdminEmail() {
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "",
@@ -112,7 +127,9 @@ class AdminBootstrapRunnerTest {
     void shouldRejectMissingAdminPassword() {
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "admin@lineless.local",
@@ -129,7 +146,9 @@ class AdminBootstrapRunnerTest {
     void shouldRejectInvalidAdminEmailFormat() {
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "invalid-email",
@@ -148,7 +167,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 longEmail,
@@ -165,7 +186,9 @@ class AdminBootstrapRunnerTest {
     void shouldRejectNameLongerThan255Characters() {
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "A".repeat(256),
                 "admin@lineless.local",
@@ -182,7 +205,9 @@ class AdminBootstrapRunnerTest {
     void shouldRejectWhitespaceOnlyName() {
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "   ",
                 "admin@lineless.local",
@@ -199,7 +224,9 @@ class AdminBootstrapRunnerTest {
     void shouldRejectWhitespaceOnlyPassword() {
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "admin@lineless.local",
@@ -219,7 +246,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "  LineLess Admin  ",
                 "  ADMIN@LINELESS.LOCAL  ",
@@ -243,7 +272,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "admin@lineless.local",
@@ -265,7 +296,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "admin@lineless.local",
@@ -283,17 +316,21 @@ class AdminBootstrapRunnerTest {
     void shouldNotPromoteExistingUserToAdmin() {
 
         User existingUser = new User();
+        existingUser.setId(UUID.randomUUID());
         existingUser.setName("Existing User");
         existingUser.setEmail("admin@lineless.local");
-        existingUser.setRole(UserRole.USER);
         existingUser.setStatus(UserStatus.ACTIVE);
 
         when(userRepository.findByEmail("admin@lineless.local"))
                 .thenReturn(Optional.of(existingUser));
+        when(userRoleAssignmentRepository.findRolesByUserId(existingUser.getId()))
+                .thenReturn(List.of(UserRole.USER));
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "admin@lineless.local",
@@ -302,27 +339,30 @@ class AdminBootstrapRunnerTest {
 
         runner.run();
 
-        assertEquals(UserRole.USER, existingUser.getRole());
-
         verify(userRepository, never()).saveAndFlush(any(User.class));
+        verify(userRoleAssignmentRepository, never()).saveAndFlush(any(UserRoleAssignment.class));
     }
 
     @Test
     void shouldNotModifyExistingAdmin() {
 
         User existingAdmin = new User();
+        existingAdmin.setId(UUID.randomUUID());
         existingAdmin.setName("Existing Admin");
         existingAdmin.setEmail("admin@lineless.local");
-        existingAdmin.setRole(UserRole.ADMIN);
         existingAdmin.setStatus(UserStatus.ACTIVE);
         existingAdmin.setPasswordHash("existing-hashed-password");
 
         when(userRepository.findByEmail("admin@lineless.local"))
                 .thenReturn(Optional.of(existingAdmin));
+        when(userRoleAssignmentRepository.findRolesByUserId(existingAdmin.getId()))
+                .thenReturn(List.of(UserRole.ADMIN));
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "New Admin Name",
                 "admin@lineless.local",
@@ -332,10 +372,10 @@ class AdminBootstrapRunnerTest {
         runner.run();
 
         assertEquals("Existing Admin", existingAdmin.getName());
-        assertEquals(UserRole.ADMIN, existingAdmin.getRole());
         assertEquals("existing-hashed-password", existingAdmin.getPasswordHash());
 
         verify(userRepository, never()).saveAndFlush(any(User.class));
+        verify(userRoleAssignmentRepository, never()).saveAndFlush(any(UserRoleAssignment.class));
     }
 
     @Test
@@ -343,10 +383,14 @@ class AdminBootstrapRunnerTest {
 
         when(userRepository.findByEmail("admin@lineless.local"))
                 .thenReturn(Optional.empty());
+        when(userRepository.saveAndFlush(any(User.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "ADMIN@LINELESS.LOCAL",
@@ -364,7 +408,6 @@ class AdminBootstrapRunnerTest {
 
         assertEquals("LineLess Admin", savedUser.getName());
         assertEquals("admin@lineless.local", savedUser.getEmail());
-        assertEquals(UserRole.ADMIN, savedUser.getRole());
         assertEquals(UserStatus.ACTIVE, savedUser.getStatus());
         assertTrue(savedUser.isEmailVerified());
         assertNotNull(savedUser.getEmailVerifiedAt());
@@ -374,6 +417,14 @@ class AdminBootstrapRunnerTest {
                         savedUser.getPasswordHash()
                 )
         );
+
+        ArgumentCaptor<UserRoleAssignment> roleCaptor =
+                ArgumentCaptor.forClass(UserRoleAssignment.class);
+        verify(userRoleAssignmentRepository, times(2)).saveAndFlush(roleCaptor.capture());
+        assertEquals(List.of(UserRole.USER, UserRole.ADMIN), roleCaptor.getAllValues().stream()
+                .map(UserRoleAssignment::getRole).toList());
+        assertTrue(roleCaptor.getAllValues().stream()
+                .allMatch(assignment -> savedUser.equals(assignment.getUser())));
     }
 
     @Test
@@ -381,7 +432,6 @@ class AdminBootstrapRunnerTest {
         User existingAdmin = new User();
         existingAdmin.setName("Existing Admin");
         existingAdmin.setEmail("admin@lineless.local");
-        existingAdmin.setRole(UserRole.ADMIN);
         existingAdmin.setStatus(UserStatus.ACTIVE);
         existingAdmin.setPasswordHash("existing-hash");
 
@@ -392,7 +442,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "Configured Admin",
                 "ADMIN@LINELESS.LOCAL",
@@ -402,8 +454,6 @@ class AdminBootstrapRunnerTest {
         assertDoesNotThrow(() -> runner.run());
 
         assertEquals("Existing Admin", existingAdmin.getName());
-        assertEquals("Existing Admin", existingAdmin.getName());
-        assertEquals(UserRole.ADMIN, existingAdmin.getRole());
         assertEquals("existing-hash", existingAdmin.getPasswordHash());
         verify(userRepository).saveAndFlush(any(User.class));
         verify(userRepository, times(2)).findByEmail("admin@lineless.local");
@@ -414,7 +464,6 @@ class AdminBootstrapRunnerTest {
         User existingUser = new User();
         existingUser.setName("Existing User");
         existingUser.setEmail("admin@lineless.local");
-        existingUser.setRole(UserRole.USER);
         existingUser.setStatus(UserStatus.ACTIVE);
         existingUser.setPasswordHash("existing-user-hash");
 
@@ -425,7 +474,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "Configured Admin",
                 "admin@lineless.local",
@@ -434,7 +485,6 @@ class AdminBootstrapRunnerTest {
 
         assertDoesNotThrow(() -> runner.run());
 
-        assertEquals(UserRole.USER, existingUser.getRole());
         assertEquals("Existing User", existingUser.getName());
         assertEquals("existing-user-hash", existingUser.getPasswordHash());
         verify(userRepository, times(2)).findByEmail("admin@lineless.local");
@@ -450,7 +500,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "admin@lineless.local",
@@ -481,7 +533,9 @@ class AdminBootstrapRunnerTest {
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                TransactionOperations.withoutTransaction(),
                 true,
                 "LineLess Admin",
                 "admin@lineless.local",

@@ -8,6 +8,7 @@ import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -73,9 +74,9 @@ class JwtServiceTest {
     @Test
     void shouldGenerateValidAccessToken() {
 
-        User user = createUser(UserRole.USER);
+        User user = createUser();
 
-        String token = jwtService.generateAccessToken(user);
+        String token = jwtService.generateAccessToken(user, List.of(UserRole.USER));
 
         assertThat(token).isNotBlank();
 
@@ -88,9 +89,9 @@ class JwtServiceTest {
     @Test
     void shouldIncludeCorrectUserRole() {
 
-        User user = createUser(UserRole.ADMIN);
+        User user = createUser();
 
-        String token = jwtService.generateAccessToken(user);
+        String token = jwtService.generateAccessToken(user, List.of(UserRole.ADMIN));
 
         Jwt decodedToken = jwtDecoder.decode(token);
 
@@ -99,11 +100,27 @@ class JwtServiceTest {
     }
 
     @Test
+    void shouldIncludeAllAssignedRolesDeterministicallySorted() {
+
+        User user = createUser();
+
+        String token = jwtService.generateAccessToken(
+                user,
+                List.of(UserRole.USER, UserRole.QUEUE_ADMIN, UserRole.ADMIN, UserRole.BUSINESS_ADMIN, UserRole.USER)
+        );
+
+        Jwt decodedToken = jwtDecoder.decode(token);
+
+        assertThat(decodedToken.getClaimAsStringList("roles"))
+                .containsExactly("ADMIN", "BUSINESS_ADMIN", "QUEUE_ADMIN", "USER");
+    }
+
+    @Test
     void shouldIncludeCorrectIssuerAndAudience() {
 
-        User user = createUser(UserRole.USER);
+        User user = createUser();
 
-        String token = jwtService.generateAccessToken(user);
+        String token = jwtService.generateAccessToken(user, List.of(UserRole.USER));
 
         Jwt decodedToken = jwtDecoder.decode(token);
 
@@ -118,11 +135,11 @@ class JwtServiceTest {
     @Test
     void shouldSetCorrectExpirationTime() {
 
-        User user = createUser(UserRole.USER);
+        User user = createUser();
 
         Instant beforeGeneration = Instant.now();
 
-        String token = jwtService.generateAccessToken(user);
+        String token = jwtService.generateAccessToken(user, List.of(UserRole.USER));
 
         Instant afterGeneration = Instant.now();
 
@@ -145,14 +162,13 @@ class JwtServiceTest {
     }
 
 
-    private User createUser(UserRole role) {
+    private User createUser() {
 
         User user = new User();
 
         user.setId(UUID.randomUUID());
         user.setName("Test User");
         user.setEmail("test@example.com");
-        user.setRole(role);
 
         return user;
     }

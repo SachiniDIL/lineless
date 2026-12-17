@@ -5,6 +5,7 @@ import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserRole;
 import com.lineless.auth_service.entity.UserStatus;
 import com.lineless.auth_service.exception.*;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import com.lineless.auth_service.service.*;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -66,6 +68,9 @@ class AuthControllerTest {
     @MockitoBean
     private RegistrationService registrationService;
 
+    @MockitoBean
+    private UserRoleAssignmentRepository userRoleAssignmentRepository;
+
     @Test
     void shouldRegisterUserSuccessfully() throws Exception {
 
@@ -95,10 +100,12 @@ class AuthControllerTest {
         user.setId(UUID.randomUUID());
         user.setName("Test User");
         user.setEmail("test@example.com");
-        user.setRole(UserRole.USER);
+
+        List<UserRole> roles = List.of(UserRole.USER);
 
         when(loginService.login(any(), anyString())).thenReturn(user);
-        when(jwtService.generateAccessToken(user)).thenReturn("test-access-token");
+        when(userRoleAssignmentRepository.findRolesByUserId(user.getId())).thenReturn(roles);
+        when(jwtService.generateAccessToken(user, roles)).thenReturn("test-access-token");
         when(jwtService.getAccessTokenExpiration()).thenReturn(900L);
         when(refreshTokenService.createRefreshToken(user))
                 .thenReturn("test-refresh-token");
@@ -116,7 +123,9 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresIn").value(900))
                 .andExpect(jsonPath("$.user.email").value("test@example.com"))
-                .andExpect(jsonPath("$.user.role").value("USER"))
+                .andExpect(jsonPath("$.user.roles.length()").value(1))
+                .andExpect(jsonPath("$.user.roles[0]").value("USER"))
+                .andExpect(jsonPath("$.user.role").doesNotExist())
                 .andExpect(jsonPath("$.refreshToken").doesNotExist());
 
         verify(refreshTokenCookieService)
@@ -145,12 +154,16 @@ class AuthControllerTest {
         user.setId(UUID.randomUUID());
         user.setName("Test User");
         user.setEmail("test@example.com");
-        user.setRole(UserRole.USER);
+
+        List<UserRole> roles = List.of(UserRole.USER);
 
         when(googleAuthenticationService.authenticate("valid-google-token"))
                 .thenReturn(user);
 
-        when(jwtService.generateAccessToken(user))
+        when(userRoleAssignmentRepository.findRolesByUserId(user.getId()))
+                .thenReturn(roles);
+
+        when(jwtService.generateAccessToken(user, roles))
                 .thenReturn("test-access-token");
 
         when(jwtService.getAccessTokenExpiration())
@@ -171,7 +184,9 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresIn").value(900))
                 .andExpect(jsonPath("$.user.email").value("test@example.com"))
-                .andExpect(jsonPath("$.user.role").value("USER"))
+                .andExpect(jsonPath("$.user.roles.length()").value(1))
+                .andExpect(jsonPath("$.user.roles[0]").value("USER"))
+                .andExpect(jsonPath("$.user.role").doesNotExist())
                 .andExpect(jsonPath("$.refreshToken").doesNotExist());
 
         verify(googleAuthenticationService)
@@ -223,8 +238,9 @@ class AuthControllerTest {
         user.setId(UUID.randomUUID());
         user.setName("Test User");
         user.setEmail("test@example.com");
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
+
+        List<UserRole> roles = List.of(UserRole.USER, UserRole.ADMIN);
 
         RefreshTokenResult refreshResult = new RefreshTokenResult(
                 "new-refresh-token",
@@ -234,7 +250,10 @@ class AuthControllerTest {
         when(refreshTokenService.rotateRefreshToken("old-refresh-token"))
                 .thenReturn(refreshResult);
 
-        when(jwtService.generateAccessToken(user))
+        when(userRoleAssignmentRepository.findRolesByUserId(user.getId()))
+                .thenReturn(roles);
+
+        when(jwtService.generateAccessToken(user, roles))
                 .thenReturn("new-access-token");
 
         when(jwtService.getAccessTokenExpiration())
@@ -247,7 +266,10 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresIn").value(900))
                 .andExpect(jsonPath("$.user.email").value("test@example.com"))
-                .andExpect(jsonPath("$.user.role").value("USER"))
+                .andExpect(jsonPath("$.user.roles.length()").value(2))
+                .andExpect(jsonPath("$.user.roles[0]").value("ADMIN"))
+                .andExpect(jsonPath("$.user.roles[1]").value("USER"))
+                .andExpect(jsonPath("$.user.role").doesNotExist())
                 .andExpect(jsonPath("$.refreshToken").doesNotExist());
 
         verify(refreshTokenService).rotateRefreshToken("old-refresh-token");
@@ -271,7 +293,7 @@ class AuthControllerTest {
 
         verify(refreshTokenService).rotateRefreshToken(null);
 
-        verify(jwtService, never()).generateAccessToken(any());
+        verify(jwtService, never()).generateAccessToken(any(), any());
 
         verify(refreshTokenCookieService, never())
                 .addRefreshTokenCookie(any(HttpHeaders.class), anyString());
@@ -291,7 +313,7 @@ class AuthControllerTest {
 
         verify(refreshTokenService).rotateRefreshToken("invalid-token");
 
-        verify(jwtService, never()).generateAccessToken(any());
+        verify(jwtService, never()).generateAccessToken(any(), any());
 
         verify(refreshTokenCookieService, never())
                 .addRefreshTokenCookie(any(HttpHeaders.class), anyString());
@@ -311,7 +333,7 @@ class AuthControllerTest {
 
         verify(refreshTokenService).rotateRefreshToken("reused-token");
 
-        verify(jwtService, never()).generateAccessToken(any());
+        verify(jwtService, never()).generateAccessToken(any(), any());
 
         verify(refreshTokenCookieService, never())
                 .addRefreshTokenCookie(any(HttpHeaders.class), anyString());

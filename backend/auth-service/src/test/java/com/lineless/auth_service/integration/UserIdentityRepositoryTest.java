@@ -155,7 +155,6 @@ class UserIdentityRepositoryTest extends AbstractRedisIntegrationTest {
         user.setName("Test User");
         user.setEmail(email);
         user.setPasswordHash("test-password-hash");
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
 
         return user;

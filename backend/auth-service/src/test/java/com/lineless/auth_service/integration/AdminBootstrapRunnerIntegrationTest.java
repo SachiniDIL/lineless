@@ -4,8 +4,10 @@ import com.lineless.auth_service.config.AbstractRedisIntegrationTest;
 import com.lineless.auth_service.config.AdminBootstrapRunner;
 import com.lineless.auth_service.entity.User;
 import com.lineless.auth_service.entity.UserRole;
+import com.lineless.auth_service.entity.UserRoleAssignment;
 import com.lineless.auth_service.entity.UserStatus;
 import com.lineless.auth_service.repository.UserRepository;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -47,6 +50,10 @@ class AdminBootstrapRunnerIntegrationTest extends AbstractRedisIntegrationTest {
     private PasswordEncoder passwordEncoder;
     @MockitoSpyBean
     private UserRepository userRepository;
+    @Autowired
+    private UserRoleAssignmentRepository userRoleAssignmentRepository;
+    @Autowired
+    private TransactionOperations transactionOperations;
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
@@ -85,7 +92,9 @@ class AdminBootstrapRunnerIntegrationTest extends AbstractRedisIntegrationTest {
 
         AdminBootstrapRunner firstRunner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                transactionOperations,
                 true,
                 "Concurrent Admin One",
                 ADMIN_EMAIL,
@@ -94,7 +103,9 @@ class AdminBootstrapRunnerIntegrationTest extends AbstractRedisIntegrationTest {
 
         AdminBootstrapRunner secondRunner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                transactionOperations,
                 true,
                 "Concurrent Admin Two",
                 ADMIN_EMAIL.toUpperCase(),
@@ -116,7 +127,8 @@ class AdminBootstrapRunnerIntegrationTest extends AbstractRedisIntegrationTest {
         assertThat(userRepository.count()).isEqualTo(1);
 
         User savedAdmin = userRepository.findByEmail(ADMIN_EMAIL).orElseThrow();
-        assertThat(savedAdmin.getRole()).isEqualTo(UserRole.ADMIN);
+        assertThat(userRoleAssignmentRepository.findRolesByUserId(savedAdmin.getId()))
+                .containsExactlyInAnyOrder(UserRole.USER, UserRole.ADMIN);
         assertThat(savedAdmin.getStatus()).isEqualTo(UserStatus.ACTIVE);
         assertThat(savedAdmin.getName()).isIn(
                 "Concurrent Admin One",
@@ -139,7 +151,6 @@ class AdminBootstrapRunnerIntegrationTest extends AbstractRedisIntegrationTest {
         duplicate.setName("Duplicate Admin");
         duplicate.setEmail(ADMIN_EMAIL);
         duplicate.setPasswordHash("duplicate-password");
-        duplicate.setRole(UserRole.ADMIN);
         duplicate.setStatus(UserStatus.ACTIVE);
 
         assertThatThrownBy(() -> userRepository.saveAndFlush(duplicate))
@@ -162,13 +173,15 @@ class AdminBootstrapRunnerIntegrationTest extends AbstractRedisIntegrationTest {
         existingUser.setName("Existing Customer");
         existingUser.setEmail(ADMIN_EMAIL);
         existingUser.setPasswordHash("existing-user-hash");
-        existingUser.setRole(UserRole.USER);
         existingUser.setStatus(UserStatus.ACTIVE);
         User savedUser = userRepository.saveAndFlush(existingUser);
+        userRoleAssignmentRepository.saveAndFlush(new UserRoleAssignment(savedUser, UserRole.USER));
 
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 userRepository,
+                userRoleAssignmentRepository,
                 passwordEncoder,
+                transactionOperations,
                 true,
                 "Configured Admin",
                 ADMIN_EMAIL,
@@ -178,7 +191,8 @@ class AdminBootstrapRunnerIntegrationTest extends AbstractRedisIntegrationTest {
         runner.run();
 
         User unchangedUser = userRepository.findById(savedUser.getId()).orElseThrow();
-        assertThat(unchangedUser.getRole()).isEqualTo(UserRole.USER);
+        assertThat(userRoleAssignmentRepository.findRolesByUserId(unchangedUser.getId()))
+                .containsExactly(UserRole.USER);
         assertThat(unchangedUser.getName()).isEqualTo("Existing Customer");
         assertThat(unchangedUser.getPasswordHash()).isEqualTo("existing-user-hash");
     }

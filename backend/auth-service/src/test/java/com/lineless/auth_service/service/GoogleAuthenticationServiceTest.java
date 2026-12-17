@@ -6,6 +6,7 @@ import com.lineless.auth_service.exception.InvalidCredentialsException;
 import com.lineless.auth_service.exception.InvalidGoogleTokenException;
 import com.lineless.auth_service.repository.UserIdentityRepository;
 import com.lineless.auth_service.repository.UserRepository;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,9 @@ class GoogleAuthenticationServiceTest {
     @Mock
     private UserIdentityRepository userIdentityRepository;
 
+    @Mock
+    private UserRoleAssignmentRepository userRoleAssignmentRepository;
+
     private GoogleAuthenticationService googleAuthenticationService;
 
     @BeforeEach
@@ -51,7 +55,8 @@ class GoogleAuthenticationServiceTest {
         googleAuthenticationService = new GoogleAuthenticationService(
                 googleTokenService,
                 userRepository,
-                userIdentityRepository
+                userIdentityRepository,
+                userRoleAssignmentRepository
         );
 
         lenient().when(googleTokenService.validateAndExtractUserInfo("valid-token"))
@@ -88,6 +93,7 @@ class GoogleAuthenticationServiceTest {
 
         verify(userRepository, never()).findByEmail(anyString());
         verify(userIdentityRepository, never()).saveAndFlush(any());
+        verify(userRoleAssignmentRepository, never()).save(any());
     }
 
     @Test
@@ -133,6 +139,7 @@ class GoogleAuthenticationServiceTest {
         assertThat(result.getEmailVerifiedAt()).isNotNull();
 
         verify(userRepository, never()).save(any());
+        verify(userRoleAssignmentRepository, never()).save(any());
     }
 
     @Test
@@ -179,10 +186,15 @@ class GoogleAuthenticationServiceTest {
         assertThat(result.getName()).isEqualTo("Sachini");
         assertThat(result.getEmail()).isEqualTo("sachini@example.com");
         assertThat(result.getPasswordHash()).isNull();
-        assertThat(result.getRole()).isEqualTo(UserRole.USER);
         assertThat(result.getStatus()).isEqualTo(UserStatus.ACTIVE);
         assertThat(result.isEmailVerified()).isTrue();
         assertThat(result.getEmailVerifiedAt()).isNotNull();
+
+        ArgumentCaptor<UserRoleAssignment> roleCaptor =
+                ArgumentCaptor.forClass(UserRoleAssignment.class);
+        verify(userRoleAssignmentRepository).save(roleCaptor.capture());
+        assertThat(roleCaptor.getValue().getUser()).isSameAs(result);
+        assertThat(roleCaptor.getValue().getRole()).isEqualTo(UserRole.USER);
 
         verify(userRepository).save(any(User.class));
         verify(userRepository).findByIdForUpdate(result.getId());
@@ -349,7 +361,6 @@ class GoogleAuthenticationServiceTest {
         user.setName("Sachini");
         user.setEmail("sachini@example.com");
         user.setPasswordHash("hashed-password");
-        user.setRole(UserRole.USER);
         user.setStatus(status);
 
         return user;

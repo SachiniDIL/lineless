@@ -6,6 +6,7 @@ import com.lineless.auth_service.exception.GoogleAccountLinkingException;
 import com.lineless.auth_service.exception.InvalidCredentialsException;
 import com.lineless.auth_service.repository.UserIdentityRepository;
 import com.lineless.auth_service.repository.UserRepository;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,6 +23,7 @@ public class GoogleAuthenticationService {
     private final GoogleTokenService googleTokenService;
     private final UserRepository userRepository;
     private final UserIdentityRepository userIdentityRepository;
+    private final UserRoleAssignmentRepository userRoleAssignmentRepository;
 
     @Transactional
     public User authenticate(String idToken) {
@@ -122,12 +124,15 @@ public class GoogleAuthenticationService {
         user.setName(googleUser.name());
         user.setEmail(normalizedEmail);
         user.setPasswordHash(null);
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
 
         markEmailAsVerified(user);
 
-        return userRepository.save(user);
+        User savedUser = userRepository.save(user);
+        userRoleAssignmentRepository.save(
+                new UserRoleAssignment(savedUser, UserRole.USER)
+        );
+        return savedUser;
     }
 
     private String normalizeEmail(String email) {

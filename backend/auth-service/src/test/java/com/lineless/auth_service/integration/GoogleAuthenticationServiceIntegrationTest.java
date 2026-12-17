@@ -8,6 +8,7 @@ import com.lineless.auth_service.entity.UserStatus;
 import com.lineless.auth_service.exception.GoogleAccountLinkingException;
 import com.lineless.auth_service.repository.UserIdentityRepository;
 import com.lineless.auth_service.repository.UserRepository;
+import com.lineless.auth_service.repository.UserRoleAssignmentRepository;
 import com.lineless.auth_service.service.GoogleAuthenticationService;
 import com.lineless.auth_service.service.GoogleTokenService;
 import com.lineless.auth_service.service.GoogleUserInfo;
@@ -44,6 +45,8 @@ class GoogleAuthenticationServiceIntegrationTest extends AbstractRedisIntegratio
     private UserRepository userRepository;
     @Autowired
     private UserIdentityRepository userIdentityRepository;
+    @Autowired
+    private UserRoleAssignmentRepository userRoleAssignmentRepository;
     @MockitoBean
     private GoogleTokenService googleTokenService;
 
@@ -63,7 +66,6 @@ class GoogleAuthenticationServiceIntegrationTest extends AbstractRedisIntegratio
         user.setName("Concurrent Google User");
         user.setEmail("concurrent-google@example.com");
         user.setPasswordHash("test-hash");
-        user.setRole(UserRole.USER);
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.saveAndFlush(user);
@@ -158,7 +160,6 @@ class GoogleAuthenticationServiceIntegrationTest extends AbstractRedisIntegratio
         firstUser.setName("First Google User");
         firstUser.setEmail("first-google@example.com");
         firstUser.setPasswordHash("test-hash");
-        firstUser.setRole(UserRole.USER);
         firstUser.setStatus(UserStatus.ACTIVE);
 
         User savedFirstUser = userRepository.saveAndFlush(firstUser);
@@ -167,7 +168,6 @@ class GoogleAuthenticationServiceIntegrationTest extends AbstractRedisIntegratio
         secondUser.setName("Second Google User");
         secondUser.setEmail("second-google@example.com");
         secondUser.setPasswordHash("test-hash");
-        secondUser.setRole(UserRole.USER);
         secondUser.setStatus(UserStatus.ACTIVE);
 
         User savedSecondUser = userRepository.saveAndFlush(secondUser);
@@ -239,6 +239,24 @@ class GoogleAuthenticationServiceIntegrationTest extends AbstractRedisIntegratio
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void shouldAssignOnlyUserRoleToNewGoogleAccountAndNotDuplicateOnRepeatLogin() {
+        when(googleTokenService.validateAndExtractUserInfo("new-google-token"))
+                .thenReturn(new GoogleUserInfo(
+                        "new-google-subject",
+                        "new-google-user@example.com",
+                        "New Google User"
+                ));
+
+        User firstAuthUser = googleAuthenticationService.authenticate("new-google-token");
+        User secondAuthUser = googleAuthenticationService.authenticate("new-google-token");
+
+        assertThat(secondAuthUser.getId()).isEqualTo(firstAuthUser.getId());
+        assertThat(userRoleAssignmentRepository.findRolesByUserId(firstAuthUser.getId()))
+                .containsExactly(UserRole.USER);
     }
 
     private String authenticateOrReject(String token) {
